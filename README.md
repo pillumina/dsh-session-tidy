@@ -1,14 +1,18 @@
 # dsh-session-tidy
 
-A right-sidebar panel for DeepSeek Harness that keeps a long session list workable.
+A session-tidy panel for DeepSeek Harness that keeps a long session list workable.
 
 [中文说明](README.zh-CN.md)
 
 ## What it does
 
-The plugin adds a **Session tidy** tab to the right sidebar. Open it from the sidebar's guide page.
+The plugin gives you one panel, reachable three ways:
 
-It sorts every workspace session into four sections and writes the reason on each row:
+- the **Session tidy** icon in the left sidebar, which opens the panel as a full page;
+- the **Session tidy** button in the conversation header's utility row, which opens the same page;
+- the **Session tidy** tab in the right sidebar, for when the sidebar is already open.
+
+The panel sorts every workspace session into four sections and writes the reason on each row:
 
 | Section | What is in it |
 |---|---|
@@ -18,6 +22,17 @@ It sorts every workspace session into four sections and writes the reason on eac
 | Archived | Already archived; restore from here. |
 
 Each section offers its own batch action: archive, pin, unpin, unarchive. Archiving always asks for confirmation inside the panel; the other batch actions ask once more than five sessions are selected. A **Mark done** button on a row that is past the idle window makes it Suggested without reading its log, unless something is still active for it.
+
+Every row carries a small **activity dot**:
+
+| Dot | Meaning |
+|---|---|
+| Green | Running now. |
+| Brand colour | Active today. |
+| Muted | Active inside the idle window. |
+| Faint | Idle for longer than the window. |
+
+The same dot appears after the time label of each session row in the left sidebar, so the list you look at every day shows the same scale the panel does.
 
 Every action is appended to a local log file. The panel shows the latest entries and the file path.
 
@@ -48,10 +63,11 @@ dsh plugin --profile <name> add /path/to/dsh-session-tidy
 
 ## Use
 
-1. Open a session, open the right sidebar, and pick **Session tidy** on the guide page.
+1. Open any session and click the **Session tidy** button in the header's utility row, or the sidebar's panel icon.
 2. Read the sections, tick the rows you want, and use the section's button.
-3. Change **Idle days** to move the window; the panel saves the value.
-4. **Action log** shows the latest entries and where the log file lives.
+3. Narrow the list with the search box, the **Workspace** filter, and the **Sort** menu.
+4. Change **Idle days** to move the window; the panel saves the value.
+5. **Action log** shows the latest entries and where the log file lives.
 
 ## Data and privacy
 
@@ -78,20 +94,23 @@ The patch row accepts these fields; set them in your profile's `cordis.patch.yml
 
 ## Status
 
-0.1.0 is the first release. It was written against DSH 0.2.2-rc.5 and passes `npm run check` and `npm test`. It has not been exercised in a running Harness yet, so treat it as early.
+0.2.0 adds the global page, the header button, the activity dots, the workspace filter, and the sort menu over 0.1.0's right-sidebar tab. It was written against DSH 0.2.2-rc.5 and passes `npm run check` and `npm test`. The panel's appearance has not been reviewed in a running Harness, so treat it as early.
 
 ## Limitations
 
 - Archived sessions show the title Harness has cached; no extra log read is done for them.
 - Sessions are never renamed. Renaming a cold session requires resuming its agent, which this version avoids.
 - The done marks and the panel's idle window live in this plugin's state file, not in the Harness profile.
+- The activity dot in the left sidebar hides while a row is hovered, because the harness reserves that space for the row's own action buttons.
 
 ## Development
 
 ```sh
-npm run check   # manifest, packaged files, syntax, locale metadata, icon, route agreement
-npm test        # unit tests for the classification rules (Node 22+)
+npm run check   # manifest, packaged files, syntax, locale metadata, icon, route agreement, view-rule parity
+npm test        # unit tests for the classification rules and the view rules (Node 22+)
 ```
+
+The browser bundle cannot import its own package (the client module system refuses a row that declares itself), so `client.js` carries its own copy of the pure view rules that `lib/view.js` holds for the Node tests. `npm run check` compares the two copies so they cannot drift apart.
 
 ## License
 

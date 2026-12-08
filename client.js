@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
 
     const PLUGIN_ID = 'dsh-session-tidy'
     const KIND = 'session-tidy'
+    const PANEL_ID = 'dsh-session-tidy-panel'
     const NS = 'sessionTidy'
 
     // Document-relative routes: the Web page and the Desktop carrier both
@@ -25,18 +26,10 @@ window.__ModuleLoader__.load({
     const BULK_CONFIRM_THRESHOLD = 5
     const REQUEST_TIMEOUT_MS = 60_000
 
-    // The main task first: what can be put away, then what is held back, then
-    // what is still in use, then what is already away.
-    const SECTIONS = [
-      { key: 'suggested', actions: [{ action: 'archive', label: 'action.archive' }] },
-      { key: 'hold', actions: [{ action: 'archive', label: 'action.forceArchive' }] },
-      { key: 'active', actions: [{ action: 'pin', label: 'action.pin' }, { action: 'unpin', label: 'action.unpin' }] },
-      { key: 'archived', actions: [{ action: 'unarchive', label: 'action.unarchive' }] },
-    ]
-
     const zh = {
       'tab.title': '会话收纳',
       'guide.description': '会话列表太长时用它：按理由把会话分成四段，批量归档、置顶或恢复。每行写明理由，不点确认不会归档任何会话，每次操作留痕。',
+      'panel.title': '会话收纳',
       'head.title': '会话收纳',
       'head.counts': '建议归档 {suggested} · 暂缓 {hold} · 活跃 {active} · 已归档 {archived}',
       'control.search': '搜索标题或工作区',
@@ -46,6 +39,12 @@ window.__ModuleLoader__.load({
       'control.refresh': '刷新',
       'control.retry': '重试',
       'control.log': '操作记录',
+      'control.workspace': '工作区',
+      'control.workspaceAll': '全部工作区',
+      'control.sort': '排序',
+      'sort.recent': '最近活动',
+      'sort.created': '创建时间',
+      'sort.title': '标题',
       'state.loading': '正在读取会话…',
       'section.suggested': '建议归档',
       'section.hold': '暂缓',
@@ -59,6 +58,7 @@ window.__ModuleLoader__.load({
       'action.unarchive': '取消归档所选（{count}）',
       'action.mark': '标记完成',
       'action.unmark': '清除完成标记',
+      'action.open': '打开会话收纳',
       'confirm.archive': '确认归档 {count} 条会话？归档后它们会从会话列表隐藏，可随时恢复。',
       'confirm.pin': '确认置顶 {count} 条会话？',
       'confirm.unpin': '确认取消置顶 {count} 条会话？',
@@ -128,6 +128,10 @@ window.__ModuleLoader__.load({
       'time.today': '今天',
       'time.daysAgo': '{days} 天前',
       'tag.current': '当前',
+      'activity.running': '运行中',
+      'activity.today': '今天有活动',
+      'activity.recent': '最近有活动',
+      'activity.stale': '很久没动',
       'empty.suggested': '没有建议归档的会话。',
       'empty.hold': '没有暂缓的会话。',
       'empty.active': '没有活跃会话。',
@@ -144,6 +148,7 @@ window.__ModuleLoader__.load({
     const en = {
       'tab.title': 'Session tidy',
       'guide.description': 'Use it when the session list gets long: it sorts sessions into four sections by reason, then archives, pins, or restores them in bulk. Every row states its reason, nothing is archived without your confirmation, and every action is logged.',
+      'panel.title': 'Session tidy',
       'head.title': 'Session tidy',
       'head.counts': '{suggested} suggested · {hold} held back · {active} active · {archived} archived',
       'control.search': 'Search titles or workspaces',
@@ -153,6 +158,12 @@ window.__ModuleLoader__.load({
       'control.refresh': 'Refresh',
       'control.retry': 'Retry',
       'control.log': 'Action log',
+      'control.workspace': 'Workspace',
+      'control.workspaceAll': 'All workspaces',
+      'control.sort': 'Sort',
+      'sort.recent': 'Last activity',
+      'sort.created': 'Created',
+      'sort.title': 'Title',
       'state.loading': 'Reading sessions…',
       'section.suggested': 'Suggested for archiving',
       'section.hold': 'Held back',
@@ -166,6 +177,7 @@ window.__ModuleLoader__.load({
       'action.unarchive': 'Unarchive selected ({count})',
       'action.mark': 'Mark done',
       'action.unmark': 'Clear done mark',
+      'action.open': 'Open session tidy',
       'confirm.archive': 'Archive {count} sessions? They leave the session list and can be restored at any time.',
       'confirm.pin': 'Pin {count} sessions?',
       'confirm.unpin': 'Unpin {count} sessions?',
@@ -235,6 +247,10 @@ window.__ModuleLoader__.load({
       'time.today': 'today',
       'time.daysAgo': '{days} days ago',
       'tag.current': 'current',
+      'activity.running': 'running',
+      'activity.today': 'active today',
+      'activity.recent': 'recently active',
+      'activity.stale': 'idle for a long while',
       'empty.suggested': 'No sessions are suggested for archiving.',
       'empty.hold': 'No sessions are held back.',
       'empty.active': 'No active sessions.',
@@ -252,7 +268,9 @@ window.__ModuleLoader__.load({
 
     const STYLES = `
 .dstidy-root{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5}
+.dstidy-root.dstidy-page{height:auto;min-height:0}
 .dstidy-head{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--dsw-alias-border-l1);box-sizing:border-box}
+.dstidy-page .dstidy-head{padding:16px 24px}
 .dstidy-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dstidy-title{font-size:14px;font-weight:600}
 .dstidy-counts{font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -260,6 +278,8 @@ window.__ModuleLoader__.load({
 .dstidy-input{box-sizing:border-box;height:26px;min-width:0;flex:1 1 140px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
 .dstidy-input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dstidy-input[aria-invalid="true"]{border-color:var(--dsw-alias-state-error-primary)}
+.dstidy-select{box-sizing:border-box;height:26px;max-width:180px;padding:0 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
+.dstidy-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dstidy-threshold{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dstidy-input-number{flex:0 0 64px;width:64px}
 .dstidy-btn{appearance:none;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer}
@@ -274,6 +294,7 @@ window.__ModuleLoader__.load({
 .dstidy-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;font-size:12px}
 .dstidy-confirm-text{flex:1 1 160px;min-width:0}
 .dstidy-body{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 12px 16px;box-sizing:border-box}
+.dstidy-page .dstidy-body{padding:4px 24px 24px}
 .dstidy-section{margin-top:12px}
 .dstidy-section-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;background:var(--dsw-alias-bg-base)}
 .dstidy-section-title{margin:0;font-size:12px;font-weight:600}
@@ -283,6 +304,11 @@ window.__ModuleLoader__.load({
 .dstidy-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;cursor:default}
 .dstidy-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .dstidy-check{flex:none;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary)}
+.dstidy-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-label-secondary)}
+.dstidy-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
+.dstidy-dot[data-level="today"]{background:var(--dsw-alias-brand-primary)}
+.dstidy-dot[data-level="recent"]{background:var(--dsw-alias-state-idle-primary)}
+.dstidy-dot[data-level="stale"]{background:var(--dsw-alias-border-l2)}
 .dstidy-row-main{flex:1 1 auto;min-width:0}
 .dstidy-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstidy-row-meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;word-break:break-word;font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -293,7 +319,153 @@ window.__ModuleLoader__.load({
 .dstidy-log-path{margin-top:2px;color:var(--dsw-alias-label-secondary);word-break:break-all}
 .dstidy-log-rows{max-height:160px;margin-top:4px;overflow:auto}
 .dstidy-log-row{padding:2px 0;color:var(--dsw-alias-label-secondary);word-break:break-all}
+.dstidy-open{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.dstidy-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dstidy-open:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-sidebar-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-border-l2)}
+.dstidy-sidebar-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
+.dstidy-sidebar-dot[data-level="today"]{background:var(--dsw-alias-brand-primary)}
+.dstidy-sidebar-dot[data-level="recent"]{background:var(--dsw-alias-state-idle-primary)}
 `
+
+    // The pure view rules below are the same ones `lib/view.js` holds for the
+    // Node tests. A browser bundle cannot import its own package (the client
+    // module system refuses a row that declares itself), so the two copies are
+    // kept in step by `npm run check`.
+
+    /** The four sections, in the order the panel shows them. */
+    const SECTION_ORDER = ['suggested', 'hold', 'active', 'archived']
+
+    /** The batch action each section offers. */
+    const SECTION_ACTIONS = {
+      suggested: [{ action: 'archive', label: 'action.archive' }],
+      hold: [{ action: 'archive', label: 'action.forceArchive' }],
+      active: [{ action: 'pin', label: 'action.pin' }, { action: 'unpin', label: 'action.unpin' }],
+      archived: [{ action: 'unarchive', label: 'action.unarchive' }],
+    }
+
+    /**
+     * How recently the session was used, as a three-step scale.
+     * @param row - one session row.
+     * @param thresholdDays - the idle window in days.
+     * @param now - the current epoch milliseconds.
+     * @returns 'running', 'today', 'recent', or 'stale'.
+     */
+    function activityLevel(row, thresholdDays, now) {
+      if (row.running === true) return 'running'
+      const age = now - row.updatedAt
+      if (age < 86400000) return 'today'
+      if (age < thresholdDays * 86400000) return 'recent'
+      return 'stale'
+    }
+
+    /**
+     * Whether a row passes the search box and the workspace filter.
+     * @param row - one session row.
+     * @param needle - the lower-cased search text.
+     * @param workspaces - the workspace list.
+     * @param workspaceFilter - the chosen workspace id, or '' for all.
+     * @returns whether the row is visible.
+     */
+    function rowMatches(row, needle, workspaces, workspaceFilter) {
+      if (workspaceFilter !== '' && row.workspaceId !== workspaceFilter) return false
+      if (needle === '') return true
+      const title = (row.title ?? '').toLowerCase()
+      const workspace = (workspaces.find(entry => entry.id === row.workspaceId)?.title ?? '').toLowerCase()
+      return title.includes(needle) || workspace.includes(needle)
+    }
+
+    /**
+     * Group rows by workspace, keeping the registry's workspace order and
+     * collecting the rows of no known workspace into one group at the end.
+     * @param rows - the rows to group.
+     * @param workspaces - the workspace list, in registry order.
+     * @param knownWorkspaceIds - the ids the registry knows.
+     * @returns the groups, each with its rows.
+     */
+    function groupRows(rows, workspaces, knownWorkspaceIds) {
+      const byWorkspace = new Map()
+      const ungrouped = []
+      for (const row of rows) {
+        if (row.workspaceId !== null && knownWorkspaceIds.has(row.workspaceId)) {
+          if (!byWorkspace.has(row.workspaceId)) byWorkspace.set(row.workspaceId, [])
+          byWorkspace.get(row.workspaceId).push(row)
+        } else {
+          ungrouped.push(row)
+        }
+      }
+      const groups = []
+      for (const workspace of workspaces) {
+        const list = byWorkspace.get(workspace.id)
+        if (list !== undefined) groups.push({ id: workspace.id, title: workspace.title, rows: list })
+      }
+      if (ungrouped.length > 0) groups.push({ id: '', title: null, rows: ungrouped })
+      return groups
+    }
+
+    /**
+     * Order the rows of one section.
+     * @param rows - the rows to order.
+     * @param mode - 'recent', 'created', or 'title'.
+     * @returns the ordered rows.
+     */
+    function sortRows(rows, mode) {
+      const ordered = [...rows]
+      if (mode === 'created') {
+        ordered.sort((left, right) => right.createdAt - left.createdAt)
+      } else if (mode === 'title') {
+        ordered.sort((left, right) => (left.title ?? '').localeCompare(right.title ?? '', undefined, { numeric: true }))
+      } else {
+        ordered.sort((left, right) => right.updatedAt - left.updatedAt)
+      }
+      return ordered
+    }
+
+    /**
+     * Build the section list the panel renders.
+     * @param input - the snapshot's rows and workspaces, the search text, the
+     *   workspace filter, the sort mode, the current time, and the idle window.
+     * @returns one entry per section: its key, its rows grouped by workspace,
+     *   and how many rows it holds in total.
+     */
+    function buildSections(input) {
+      const { rows, workspaces, knownWorkspaceIds, needle, workspaceFilter, sortMode } = input
+      const visible = rows.filter(row => rowMatches(row, needle, workspaces, workspaceFilter))
+      return SECTION_ORDER.map(key => {
+        const own = visible.filter(row => row.section === key)
+        const grouped = groupRows(sortRows(own, sortMode), workspaces, knownWorkspaceIds)
+        return { key, groups: grouped, total: own.length }
+      })
+    }
+
+    /**
+     * Complete a snapshot from the Host: fill in what the panel relies on, and
+     * index the rows by id.
+     * @param raw - the snapshot the Host sent.
+     * @param fallbackThresholdDays - the window to use when the Host sent none.
+     * @returns the complete snapshot.
+     */
+    function normalizeSnapshot(raw, fallbackThresholdDays) {
+      const sessions = Array.isArray(raw?.sessions) ? raw.sessions : []
+      const workspaces = Array.isArray(raw?.workspaces) ? raw.workspaces : []
+      const counts = { active: 0, suggested: 0, hold: 0, archived: 0 }
+      const rowsById = new Map()
+      for (const row of sessions) {
+        if (row === null || typeof row !== 'object' || typeof row.id !== 'string') continue
+        rowsById.set(row.id, row)
+        if (Object.hasOwn(counts, row.section)) counts[row.section] += 1
+      }
+      return {
+        thresholdDays: Number.isFinite(raw?.thresholdDays) ? raw.thresholdDays : fallbackThresholdDays,
+        workspaces,
+        sessions: [...rowsById.values()],
+        counts,
+        rowsById,
+        workspaceIds: new Set(workspaces.map(workspace => workspace.id)),
+        log: Array.isArray(raw?.log) ? raw.log : [],
+        logPath: typeof raw?.logPath === 'string' ? raw.logPath : '',
+      }
+    }
 
     /** The guide entry's icon: two session rows and one folded away. */
     function TidyIcon(props) {
@@ -392,6 +564,7 @@ window.__ModuleLoader__.load({
       }
       if (blocker.code === 'unanswered') return t('blocker.unanswered')
       if (blocker.code === 'turn-not-completed') return t('blocker.turn', { reason: label(t, 'turnReason', blocker.reason) })
+      if (blocker.code === 'no-activity-data') return t('blocker.no-activity-data')
       return t('blocker.unverified')
     }
 
@@ -412,58 +585,6 @@ window.__ModuleLoader__.load({
       return ageText(row.ageDays, t)
     }
 
-    /** Whether a row's title or workspace title contains the search text. */
-    function rowMatches(row, needle, workspaces) {
-      if (needle === '') return true
-      const title = (row.title ?? '').toLowerCase()
-      const workspace = (workspaces.find(entry => entry.id === row.workspaceId)?.title ?? '').toLowerCase()
-      return title.includes(needle) || workspace.includes(needle)
-    }
-
-    /** Group rows by workspace in registry order; rows in no known workspace come last, together. */
-    function groupRows(rows, workspaces, knownWorkspaceIds) {
-      const byWorkspace = new Map()
-      const ungrouped = []
-      for (const row of rows) {
-        if (row.workspaceId !== null && knownWorkspaceIds.has(row.workspaceId)) {
-          if (!byWorkspace.has(row.workspaceId)) byWorkspace.set(row.workspaceId, [])
-          byWorkspace.get(row.workspaceId).push(row)
-        } else {
-          ungrouped.push(row)
-        }
-      }
-      const groups = []
-      for (const workspace of workspaces) {
-        const list = byWorkspace.get(workspace.id)
-        if (list !== undefined) groups.push({ id: workspace.id, title: workspace.title, rows: list })
-      }
-      if (ungrouped.length > 0) groups.push({ id: '', title: null, rows: ungrouped })
-      return groups
-    }
-
-    /** Accept whatever the Host sent and fill in what the panel relies on. */
-    function normalizeSnapshot(raw) {
-      const sessions = Array.isArray(raw?.sessions) ? raw.sessions : []
-      const workspaces = Array.isArray(raw?.workspaces) ? raw.workspaces : []
-      const counts = { active: 0, suggested: 0, hold: 0, archived: 0 }
-      const rowsById = new Map()
-      for (const row of sessions) {
-        if (row === null || typeof row !== 'object' || typeof row.id !== 'string') continue
-        rowsById.set(row.id, row)
-        if (Object.hasOwn(counts, row.section)) counts[row.section] += 1
-      }
-      return {
-        thresholdDays: Number.isFinite(raw?.thresholdDays) ? raw.thresholdDays : DEFAULT_THRESHOLD_DAYS,
-        workspaces,
-        sessions: [...rowsById.values()],
-        counts,
-        rowsById,
-        workspaceIds: new Set(workspaces.map(workspace => workspace.id)),
-        log: Array.isArray(raw?.log) ? raw.log : [],
-        logPath: typeof raw?.logPath === 'string' ? raw.logPath : '',
-      }
-    }
-
     function logLine(entry, t, rowsById) {
       const when = Number.isFinite(entry.at)
         ? new Date(entry.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
@@ -476,6 +597,10 @@ window.__ModuleLoader__.load({
       return [when, what, who, outcome].filter(part => part !== '').join(' · ')
     }
 
+    /**
+     * The panel body, shared by the right-sidebar tab and the global page.
+     * @param props.sessionId - the session the sidebar tab belongs to; empty on the global page.
+     */
     function createBody(ctx, fallbackT) {
       return function TidyPanel(props) {
         const t = typeof props.t === 'function' ? props.t : fallbackT
@@ -487,6 +612,8 @@ window.__ModuleLoader__.load({
         const [pending, setPending] = useState(null)
         const [busy, setBusy] = useState(false)
         const [query, setQuery] = useState('')
+        const [workspaceFilter, setWorkspaceFilter] = useState('')
+        const [sortMode, setSortMode] = useState('recent')
         const [thresholdDraft, setThresholdDraft] = useState('')
         const [thresholdInvalid, setThresholdInvalid] = useState(false)
         const [showLog, setShowLog] = useState(false)
@@ -516,7 +643,7 @@ window.__ModuleLoader__.load({
             const data = await getJson(snapshotRoute, controller.signal)
             // A slower earlier request must never overwrite a newer one.
             if (seq !== requestSeq.current) return
-            const next = normalizeSnapshot(data.snapshot)
+            const next = normalizeSnapshot(data.snapshot, DEFAULT_THRESHOLD_DAYS)
             setSnapshot(next)
             if (savedThreshold.current !== next.thresholdDays) {
               savedThreshold.current = next.thresholdDays
@@ -557,10 +684,6 @@ window.__ModuleLoader__.load({
         }, [pending])
 
         const needle = query.trim().toLowerCase()
-        const matches = useCallback(
-          row => rowMatches(row, needle, snapshot?.workspaces ?? []),
-          [needle, snapshot],
-        )
 
         const changeQuery = useCallback(value => {
           const next = value.trim().toLowerCase()
@@ -573,11 +696,25 @@ window.__ModuleLoader__.load({
             const kept = new Set()
             for (const id of previous) {
               const row = snapshot.rowsById.get(id)
-              if (row !== undefined && rowMatches(row, next, snapshot.workspaces)) kept.add(id)
+              if (row !== undefined && rowMatches(row, next, snapshot.workspaces, workspaceFilter)) kept.add(id)
             }
             return kept
           })
-        }, [snapshot])
+        }, [snapshot, workspaceFilter])
+
+        const changeWorkspace = useCallback(value => {
+          setWorkspaceFilter(value)
+          setPending(null)
+          setSelected(previous => {
+            if (snapshot === null) return previous
+            const kept = new Set()
+            for (const id of previous) {
+              const row = snapshot.rowsById.get(id)
+              if (row !== undefined && rowMatches(row, needle, snapshot.workspaces, value)) kept.add(id)
+            }
+            return kept
+          })
+        }, [snapshot, needle])
 
         const toggle = useCallback(id => {
           setPending(null)
@@ -676,28 +813,29 @@ window.__ModuleLoader__.load({
           }
         }, [refresh, t, thresholdDraft])
 
-        const visible = useMemo(
-          () => (snapshot === null ? [] : snapshot.sessions.filter(matches)),
-          [snapshot, matches],
-        )
-        const sections = useMemo(
-          () => SECTIONS.map(section => ({
-            ...section,
-            total: snapshot?.counts[section.key] ?? 0,
-            groups: groupRows(
-              visible.filter(row => row.section === section.key),
-              snapshot?.workspaces ?? [],
-              snapshot?.workspaceIds ?? new Set(),
-            ),
-          })),
-          [visible, snapshot],
+        const thresholdDays = snapshot?.thresholdDays ?? DEFAULT_THRESHOLD_DAYS
+        const now = snapshot?.generatedAt ?? Date.now()
+        const sections = useMemo(() => buildSections({
+          rows: snapshot?.sessions ?? [],
+          workspaces: snapshot?.workspaces ?? [],
+          knownWorkspaceIds: snapshot?.workspaceIds ?? new Set(),
+          needle,
+          workspaceFilter,
+          sortMode,
+          now,
+          thresholdDays,
+        }), [snapshot, needle, workspaceFilter, sortMode, now, thresholdDays])
+        const visibleCount = useMemo(
+          () => sections.reduce((total, section) => total + section.total, 0),
+          [sections],
         )
 
         const renderRow = row => {
           const title = row.title ?? t('meta.untitled')
-          const meta = describeRow(row, t, snapshot?.thresholdDays ?? DEFAULT_THRESHOLD_DAYS)
+          const meta = describeRow(row, t, thresholdDays)
           const canMark = !row.archived && !row.running
             && (row.markedDone || row.section === 'suggested' || row.section === 'hold')
+          const level = activityLevel(row, thresholdDays, now)
           return h('div', {
             className: 'dstidy-row',
             key: row.id,
@@ -710,6 +848,13 @@ window.__ModuleLoader__.load({
             onClick: event => event.stopPropagation(),
             onChange: () => toggle(row.id),
             'aria-label': `${title} · ${meta}`,
+          }),
+          h('span', {
+            className: 'dstidy-dot',
+            'data-level': level,
+            title: t(`activity.${level}`),
+            role: 'img',
+            'aria-label': t(`activity.${level}`),
           }),
           h('div', { className: 'dstidy-row-main' },
             h('div', { className: 'dstidy-row-title', title }, title),
@@ -732,7 +877,7 @@ window.__ModuleLoader__.load({
           const allSelected = ids.length > 0 && selectedIds.length === ids.length
           const someSelected = selectedIds.length > 0 && !allSelected
           const titleId = `${idPrefix}-section-${section.key}`
-          const count = needle === '' ? String(ids.length) : `${ids.length} / ${section.total}`
+          const count = needle === '' && workspaceFilter === '' ? String(ids.length) : `${ids.length} / ${section.total}`
           return h('section', { className: 'dstidy-section', key: section.key, 'aria-labelledby': titleId },
             h('div', { className: 'dstidy-section-head' },
               h(SectionCheckbox, {
@@ -744,7 +889,7 @@ window.__ModuleLoader__.load({
               }),
               h('h2', { className: 'dstidy-section-title', id: titleId }, t(`section.${section.key}`)),
               h('span', { className: 'dstidy-section-count' }, count),
-              h('span', { className: 'dstidy-section-actions' }, section.actions.map(entry => h('button', {
+              h('span', { className: 'dstidy-section-actions' }, SECTION_ACTIONS[section.key].map(entry => h('button', {
                 key: entry.action,
                 className: entry.action === 'archive' ? 'dstidy-btn dstidy-btn-primary' : 'dstidy-btn',
                 'data-dstidy-trigger': section.key,
@@ -752,13 +897,13 @@ window.__ModuleLoader__.load({
                 onClick: () => startAction(entry.action, selectedIds, section.key),
               }, t(entry.label, { count: selectedIds.length }))))),
             section.groups.length === 0
-              ? h('div', { className: 'dstidy-empty' }, needle === '' ? t(`empty.${section.key}`) : t('empty.searchSection'))
+              ? h('div', { className: 'dstidy-empty' }, needle === '' && workspaceFilter === '' ? t(`empty.${section.key}`) : t('empty.searchSection'))
               : section.groups.map(group => h('div', { key: group.id },
                 h('div', { className: 'dstidy-group-title' }, group.title ?? t('meta.ungrouped')),
                 group.rows.map(renderRow))))
         }
 
-        return h('div', { className: 'dstidy-root', ref: panelRef, 'aria-busy': loading || busy },
+        return h('div', { className: 'dstidy-root dstidy-page', ref: panelRef, 'aria-busy': loading || busy },
           h('div', { className: 'dstidy-head' },
             h('div', { className: 'dstidy-title-row' },
               h('div', { className: 'dstidy-title' }, t('head.title')),
@@ -777,6 +922,23 @@ window.__ModuleLoader__.load({
                 onChange: event => changeQuery(event.target.value),
                 'aria-label': t('control.search'),
               }),
+              h('select', {
+                className: 'dstidy-select',
+                value: workspaceFilter,
+                onChange: event => changeWorkspace(event.target.value),
+                'aria-label': t('control.workspace'),
+              },
+              h('option', { value: '' }, t('control.workspaceAll')),
+              (snapshot?.workspaces ?? []).map(workspace => h('option', { key: workspace.id, value: workspace.id }, workspace.title))),
+              h('select', {
+                className: 'dstidy-select',
+                value: sortMode,
+                onChange: event => setSortMode(event.target.value),
+                'aria-label': t('control.sort'),
+              },
+              h('option', { value: 'recent' }, t('sort.recent')),
+              h('option', { value: 'created' }, t('sort.created')),
+              h('option', { value: 'title' }, t('sort.title'))),
               h('div', { className: 'dstidy-threshold', title: t('control.thresholdHint') },
                 h('label', { htmlFor: `${idPrefix}-threshold` }, t('control.threshold')),
                 h('input', {
@@ -839,13 +1001,15 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dstidy-body' },
             snapshot === null
               ? h('div', { className: error === null ? 'dstidy-empty' : 'dstidy-empty dstidy-error' }, error ?? t('state.loading'))
-              : needle !== '' && visible.length === 0
+              : needle !== '' && visibleCount === 0
                 ? h('div', { className: 'dstidy-empty' }, t('empty.search'))
                 : sections.map(renderSection)))
       }
     }
 
-    const inject = ['slots', 'locale']
+    // `layout` selects the global page; `sidebarRightTabs` owns the tab
+    // registry; `slots` and `locale` are the framework's own seats.
+    const inject = ['slots', 'locale', 'layout', 'sidebarRightTabs']
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PLUGIN_ID}: dictionaries`)
@@ -860,6 +1024,7 @@ window.__ModuleLoader__.load({
         return () => element.remove()
       }, `${PLUGIN_ID}: styles`)
 
+      // The right-sidebar tab: the narrow surface, for when the sidebar is open.
       ctx.effect(() => {
         const fiber = ctx.inject(['sidebarRightTabs'], scope => {
           const disposers = []
@@ -892,6 +1057,88 @@ window.__ModuleLoader__.load({
           else if (fiber !== null && typeof fiber === 'object' && typeof fiber.dispose === 'function') fiber.dispose()
         }
       }, `${PLUGIN_ID}: sidebar tab`)
+
+      // The global page: the wide surface, reachable from the sidebar footer and
+      // from the session header's utility button.
+      ctx.effect(() => {
+        const disposePanel = ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+        }, Body))
+        const disposeIcon = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 5,
+          label: () => t('panel.title'),
+          locale: NS,
+        }, TidyIcon))
+        return () => {
+          disposeIcon()
+          disposePanel()
+        }
+      }, `${PLUGIN_ID}: global page`)
+
+      // The header button: one click from the conversation to the panel.
+      ctx.effect(() => {
+        const dispose = ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+          name: 'conversation.session.header.utilities',
+          id: PLUGIN_ID,
+          order: 30,
+          label: () => t('action.open'),
+          locale: NS,
+        }, function OpenTidyButton(props) {
+          const t2 = typeof props.t === 'function' ? props.t : t
+          return h('button', {
+            className: 'dstidy-open',
+            type: 'button',
+            title: t2('action.open'),
+            'aria-label': t2('action.open'),
+            onClick: () => {
+              try {
+                ctx.layout.selectPanel(PANEL_ID)
+              } catch (error) {
+                console.warn(`[${PLUGIN_ID}] cannot open the panel`, error)
+              }
+            },
+          }, h(TidyIcon, { size: 16 }))
+        }))
+        return () => dispose()
+      }, `${PLUGIN_ID}: header button`)
+
+      // The main sidebar's session rows: a small activity mark after the time
+      // label. The seat renders nothing on hover, so it never competes with
+      // the row's own action buttons, and it reads the session list rather
+      // than binding the session it marks.
+      ctx.effect(() => {
+        const dispose = ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+          name: 'sidebar.session.row.trailing',
+          id: PLUGIN_ID,
+          order: 90,
+          label: () => t('action.open'),
+          locale: NS,
+        }, function SidebarActivityMark(props) {
+          const t2 = typeof props.t === 'function' ? props.t : t
+          const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+          const row = props.useSessions(state => (sessionId === '' ? undefined : state.byId[sessionId]))
+          if (row === undefined) return null
+          const level = row.running
+            ? 'running'
+            : Date.now() - row.updatedAt < 86400000
+              ? 'today'
+              : Date.now() - row.updatedAt < DEFAULT_THRESHOLD_DAYS * 86400000
+                ? 'recent'
+                : 'stale'
+          return h('span', {
+            className: 'dstidy-sidebar-dot',
+            'data-level': level,
+            title: t2(`activity.${level}`),
+            role: 'img',
+            'aria-label': t2(`activity.${level}`),
+          })
+        }))
+        return () => dispose()
+      }, `${PLUGIN_ID}: sidebar activity mark`)
     }
 
     return { inject, apply }

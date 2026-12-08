@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-tidy",
-  "version": "0.1.0",
-  "description": "A right-sidebar panel for DeepSeek Harness that keeps a long session list workable: it groups every workspace session into active, suggested for archiving, held back, and archived, explains each placement, and archives, pins, or restores sessions in bulk.",
+  "version": "0.2.0",
+  "description": "A session-tidy panel for DeepSeek Harness that keeps a long session list workable: it sorts every workspace session into suggested, held back, active, and archived with a reason on every row, marks activity level, and archives, pins, or restores sessions in bulk.",
   "license": "MIT",
   "author": "pillumina",
   "homepage": "https://github.com/pillumina/dsh-session-tidy#readme",
@@ -50,7 +50,11 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-ui-renderer"
       ]
     }

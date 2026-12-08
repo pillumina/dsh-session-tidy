@@ -62,12 +62,85 @@ for (const forbidden of ['<script', '<style', '<image', '<foreignObject', '<text
 }
 
 // Syntax
-for (const file of ['index.js', 'client.js', 'lib/core.js', 'test/core.test.js', 'test/host.test.js', 'scripts/check.mjs']) {
+for (const file of ['index.js', 'client.js', 'lib/core.js', 'lib/view.js', 'test/core.test.js', 'test/view.test.js', 'test/host.test.js', 'scripts/check.mjs']) {
   try {
     execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'pipe' })
   } catch (error) {
     fail(`${file} does not parse: ${String(error.stderr ?? error.message).trim().split('\n').slice(0, 3).join(' ')}`)
   }
+}
+
+// The browser bundle cannot import its own package (the client module system
+// refuses a row that declares itself), so client.js carries its own copy of
+// the pure view rules. The two copies must agree.
+const client = read('client.js')
+const view = read('lib/view.js')
+const clientRules = ['activityLevel', 'rowMatches', 'groupRows', 'sortRows', 'buildSections', 'normalizeSnapshot']
+for (const name of clientRules) {
+  const inView = new RegExp(`export function ${name}\\(`).test(view)
+  const inClient = new RegExp(`function ${name}\\(`).test(client)
+  if (inView !== inClient) fail(`view rule ${name} exists in only one of lib/view.js and client.js`)
+}
+// The bodies must match: compare the function text of each rule.
+function bodyOf(text, name) {
+  const start = text.search(new RegExp(`(?:export )?function ${name}\\(`))
+  if (start === -1) return null
+  let depth = 0
+  let started = false
+  for (let index = start; index < text.length; index += 1) {
+    if (text[index] === '{') {
+      depth += 1
+      started = true
+    } else if (text[index] === '}') {
+      depth -= 1
+      if (started && depth === 0) return text.slice(start, index + 1)
+    }
+  }
+  return null
+}
+for (const name of clientRules) {
+  const left = bodyOf(view, name)
+  const right = bodyOf(client, name)
+  if (left === null || right === null) {
+    fail(`cannot compare the view rule ${name}`)
+    continue
+  }
+  // The two copies differ only in whitespace and in the `export` keyword.
+  const normalize = text => text.replace(/\s+/g, ' ').replace(/^export /, '').trim()
+  if (normalize(left) !== normalize(right)) fail(`the view rule ${name} differs between lib/view.js and client.js`)
+}
+
+// The section order and the batch actions are data, not code: they must match.
+const viewData = read('lib/view.js')
+for (const [name, expected] of [['SECTION_ORDER', "['suggested', 'hold', 'active', 'archived']"]]) {
+  const inView = new RegExp(`export const ${name} = (\\[[^\\]]*\\])`).exec(viewData)?.[1]
+  const inClient = new RegExp(`const ${name} = (\\[[^\\]]*\\])`).exec(client)?.[1]
+  if (inView !== expected || inClient !== expected) fail(`${name} differs between lib/view.js and client.js`)
+}
+function actionsOf(text) {
+  const start = text.indexOf('SECTION_ACTIONS = {')
+  if (start === -1) return null
+  let depth = 0
+  for (let index = start; index < text.length; index += 1) {
+    if (text[index] === '{') depth += 1
+    else if (text[index] === '}') {
+      depth -= 1
+      if (depth === 0) return text.slice(start, index + 1).replace(/\s+/g, ' ')
+    }
+  }
+  return null
+}
+const actionsView = actionsOf(viewData)
+const actionsClient = actionsOf(client)
+if (actionsView === null || actionsClient === null || actionsView !== actionsClient) {
+  fail('SECTION_ACTIONS differs between lib/view.js and client.js')
+}
+
+// The panel must read its actions from the shared table, and the table must
+// cover every section the panel shows.
+if (!/SECTION_ACTIONS\[/.test(client)) fail('client.js does not read SECTION_ACTIONS')
+for (const key of ['suggested', 'hold', 'active', 'archived']) {
+  if (!new RegExp(`\\b${key}: \\[`).test(actionsClient ?? '')) fail(`SECTION_ACTIONS lacks the ${key} section`)
 }
 
 // A test that writes files must not write into the developer's real harness home.
@@ -76,7 +149,6 @@ for (const file of ['test/host.test.js']) {
 }
 
 // The two halves agree
-const client = read('client.js')
 const host = read('index.js')
 if (!client.includes(`id: '${manifest.name}'`)) fail('client.js does not register under the package name')
 for (const [, route] of client.matchAll(/'(api\/session-tidy\/[a-z-]+)'/g)) {
