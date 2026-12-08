@@ -187,10 +187,20 @@ if (!/currentSessionId\(ctx\)/.test(client)) fail('the global page does not read
 // Styles: colors come from theme tokens only
 const styles = /const STYLES = `([\s\S]*?)`/.exec(client)?.[1] ?? ''
 if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(styles)) fail('client.js styles contain a literal color; use --dsw-alias-* tokens')
+// Every token the panel names must be one the theme declares: a misspelled
+// token renders as an unset value, which is a silent hole in the design.
+const declared = new Set(JSON.parse(read('lib/tokens.json')))
+const used = new Set([...styles.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map(match => match[1]))
+for (const token of used) {
+  if (!declared.has(token)) fail(`client.js uses ${token}, which lib/tokens.json does not declare`)
+}
+for (const token of declared) {
+  if (!used.has(token)) fail(`lib/tokens.json declares ${token}, which client.js does not use`)
+}
 
 // The panel's rows carry a relative time, not a mark: three attempts at a
 // mark read worse, so the rule is enforced.
-if (!/\.dstidy-dot\{display:none\}/.test(styles)) fail('the panel row still draws a dot')
+if (/\.dstidy-dot\{/.test(styles)) fail('the panel row still draws a dot')
 if (!/\.dstidy-row-when\{/.test(styles)) fail('the panel row has no relative time')
 if (!/\.dstidy-overview\{/.test(styles)) fail('the panel has no overview strip')
 if (!/relativeTime\(row\.updatedAt/.test(client)) fail('the panel row does not show the relative time')

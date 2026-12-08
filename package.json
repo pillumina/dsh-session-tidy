@@ -37,7 +37,8 @@
     "icon.svg",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "lib/tokens.json"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5 <0.3.0"
