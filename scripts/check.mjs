@@ -175,6 +175,15 @@ for (const [name, value] of [['MIN_THRESHOLD_DAYS', 1], ['MAX_THRESHOLD_DAYS', 3
   if (declared !== String(value) || used !== declared) fail(`${name} differs between lib/core.js (${declared}) and client.js (${used})`)
 }
 
+// The three ways in, and the way back out of the global page.
+if (!/sidebarRight\.openTab\(/.test(client)) fail("the header button does not open the panel in the right column")
+if (!/selectPanel\(null\)/.test(client)) fail('the global page has no way back to the conversation')
+if (!/inject: \(\) => \(\{ variant: 'page' \}\)/.test(client)) fail('the global page does not mark itself as the page variant')
+if (!/'action\.back':/.test(client)) fail('client.js lacks the back-to-conversation label')
+// The global page replaces the conversation, so it must protect the session on
+// screen; the sidebar tab reads it from its own session scope.
+if (!/currentSessionId\(ctx\)/.test(client)) fail('the global page does not read the session on screen')
+
 // Styles: colors come from theme tokens only
 const styles = /const STYLES = `([\s\S]*?)`/.exec(client)?.[1] ?? ''
 if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(styles)) fail('client.js styles contain a literal color; use --dsw-alias-* tokens')

@@ -8,8 +8,8 @@ A session-tidy panel for DeepSeek Harness that keeps a long session list workabl
 
 The plugin gives you one panel, reachable three ways:
 
-- the **Session tidy** icon in the left sidebar, which opens the panel as a full page;
-- the **Session tidy** button in the conversation header's utility row, which opens the same page;
+- the **Session tidy** button in the conversation header's utility row, which opens the panel **in the right sidebar** — the conversation stays on screen, and the sidebar's own collapse button brings it back;
+- the **Session tidy** icon in the left sidebar, which opens the panel as a **full page** for when you want the wide view; that page carries a **Back to the conversation** button;
 - the **Session tidy** tab in the right sidebar, for when the sidebar is already open.
 
 The panel sorts every workspace session into four sections and writes the reason on each row:
@@ -63,7 +63,7 @@ dsh plugin --profile <name> add /path/to/dsh-session-tidy
 
 ## Use
 
-1. Open any session and click the **Session tidy** button in the header's utility row, or the sidebar's panel icon.
+1. Click the **Session tidy** button in the header's utility row to open the panel beside the conversation, or the sidebar's panel icon for the full page.
 2. Read the sections, tick the rows you want, and use the section's button.
 3. Narrow the list with the search box, the **Workspace** filter, and the **Sort** menu.
 4. Change **Idle days** to move the window; the panel saves the value.

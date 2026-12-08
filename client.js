@@ -59,6 +59,7 @@ window.__ModuleLoader__.load({
       'action.mark': '标记完成',
       'action.unmark': '清除完成标记',
       'action.open': '打开会话收纳',
+      'action.back': '返回会话',
       'confirm.archive': '确认归档 {count} 条会话？归档后它们会从会话列表隐藏，可随时恢复。',
       'confirm.pin': '确认置顶 {count} 条会话？',
       'confirm.unpin': '确认取消置顶 {count} 条会话？',
@@ -178,6 +179,7 @@ window.__ModuleLoader__.load({
       'action.mark': 'Mark done',
       'action.unmark': 'Clear done mark',
       'action.open': 'Open session tidy',
+      'action.back': 'Back to the conversation',
       'confirm.archive': 'Archive {count} sessions? They leave the session list and can be restored at any time.',
       'confirm.pin': 'Pin {count} sessions?',
       'confirm.unpin': 'Unpin {count} sessions?',
@@ -272,6 +274,7 @@ window.__ModuleLoader__.load({
 .dstidy-head{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--dsw-alias-border-l1);box-sizing:border-box}
 .dstidy-page .dstidy-head{padding:16px 24px}
 .dstidy-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dstidy-title-actions{display:inline-flex;align-items:center;gap:6px}
 .dstidy-title{font-size:14px;font-weight:600}
 .dstidy-counts{font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dstidy-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -537,6 +540,16 @@ window.__ModuleLoader__.load({
       return error instanceof Error ? error.message : String(error)
     }
 
+    /** The session on screen, or '' when there is none. */
+    function currentSessionId(ctx) {
+      try {
+        const key = ctx.uiSession?.adapter?.current?.getSnapshot?.()?.key
+        return typeof key === 'string' ? key : ''
+      } catch {
+        return ''
+      }
+    }
+
     /** Turn a failed read into something the user can act on. */
     function friendlyError(error, t) {
       const name = error?.name
@@ -604,6 +617,9 @@ window.__ModuleLoader__.load({
     function createBody(ctx, fallbackT) {
       return function TidyPanel(props) {
         const t = typeof props.t === 'function' ? props.t : fallbackT
+        // The global page replaces the conversation, so it offers the way back;
+        // the sidebar tab sits beside the conversation and needs no such button.
+        const asPage = props.variant === 'page'
         const [snapshot, setSnapshot] = useState(null)
         const [loading, setLoading] = useState(true)
         const [error, setError] = useState(null)
@@ -629,9 +645,12 @@ window.__ModuleLoader__.load({
         const idPrefix = useId()
 
         const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-        const snapshotRoute = sessionId === ''
+        // The global page has no session of its own, so it reads the one on
+        // screen: the session the user is reading is never suggested.
+        const currentId = sessionId === '' ? currentSessionId(ctx) : sessionId
+        const snapshotRoute = currentId === ''
           ? ROUTES.snapshot
-          : `${ROUTES.snapshot}?current=${encodeURIComponent(sessionId)}`
+          : `${ROUTES.snapshot}?current=${encodeURIComponent(currentId)}`
 
         const refresh = useCallback(async ({ keepSelection = true } = {}) => {
           const seq = ++requestSeq.current
@@ -907,11 +926,22 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dstidy-head' },
             h('div', { className: 'dstidy-title-row' },
               h('div', { className: 'dstidy-title' }, t('head.title')),
-              h('button', {
-                className: 'dstidy-btn',
-                onClick: () => { void refresh() },
-                disabled: loading || busy,
-              }, t('control.refresh'))),
+              h('span', { className: 'dstidy-title-actions' },
+                asPage ? h('button', {
+                  className: 'dstidy-btn',
+                  onClick: () => {
+                    try {
+                      ctx.layout.selectPanel(null)
+                    } catch (error) {
+                      console.warn(`[${PLUGIN_ID}] cannot return to the conversation`, error)
+                    }
+                  },
+                }, t('action.back')) : null,
+                h('button', {
+                  className: 'dstidy-btn',
+                  onClick: () => { void refresh() },
+                  disabled: loading || busy,
+                }, t('control.refresh')))),
             snapshot === null ? null : h('div', { className: 'dstidy-counts' }, t('head.counts', snapshot.counts)),
             h('div', { className: 'dstidy-controls' },
               h('input', {
@@ -1007,9 +1037,11 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // `layout` selects the global page; `sidebarRightTabs` owns the tab
-    // registry; `slots` and `locale` are the framework's own seats.
-    const inject = ['slots', 'locale', 'layout', 'sidebarRightTabs']
+    // `layout` selects the global page; `sidebarRight` opens the panel in the
+    // right column; `sidebarRightTabs` owns the tab registry; `uiSession`
+    // names the session on screen; `slots` and `locale` are the framework's
+    // own seats.
+    const inject = ['slots', 'locale', 'layout', 'sidebarRight', 'sidebarRightTabs', 'uiSession']
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PLUGIN_ID}: dictionaries`)
@@ -1058,13 +1090,14 @@ window.__ModuleLoader__.load({
         }
       }, `${PLUGIN_ID}: sidebar tab`)
 
-      // The global page: the wide surface, reachable from the sidebar footer and
-      // from the session header's utility button.
+      // The global page: the wide surface, reachable from the sidebar's panel
+      // icons. It replaces the conversation, so it carries the way back.
       ctx.effect(() => {
         const disposePanel = ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
           locale: NS,
+          inject: () => ({ variant: 'page' }),
         }, Body))
         const disposeIcon = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
@@ -1079,7 +1112,10 @@ window.__ModuleLoader__.load({
         }
       }, `${PLUGIN_ID}: global page`)
 
-      // The header button: one click from the conversation to the panel.
+      // The header button: one click from the conversation to the panel. It
+      // opens the panel in the right sidebar rather than as a page, so the
+      // conversation stays on screen and the sidebar's own collapse button
+      // brings it back.
       ctx.effect(() => {
         const dispose = ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
           name: 'conversation.session.header.utilities',
@@ -1096,7 +1132,7 @@ window.__ModuleLoader__.load({
             'aria-label': t2('action.open'),
             onClick: () => {
               try {
-                ctx.layout.selectPanel(PANEL_ID)
+                ctx.sidebarRight.openTab(KIND)
               } catch (error) {
                 console.warn(`[${PLUGIN_ID}] cannot open the panel`, error)
               }
