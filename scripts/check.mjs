@@ -206,8 +206,13 @@ const distinct = new Set(Object.values(panelColors).filter(Boolean))
 if (distinct.size !== 5) fail(`the activity levels use ${distinct.size} colours, not 5`)
 // The sidebar row carries no mark of its own: the built-in status dot is
 // there, and the hover card says what the panel would say.
-if (!/\.dstidy-sidebar-dot\{display:none\}/.test(styles)) fail('the sidebar row still draws a mark of its own')
+if (!/\.dstidy-rail\{/.test(styles)) fail('the sidebar row has no activity rail')
+if (!/\.dstidy-sidebar-dot\{display:none\}/.test(styles)) fail('the sidebar row still draws the retired dot')
 if (!/sidebar\.session\.row\.hover/.test(client)) fail('the sidebar row has no verdict line on its hover card')
+// The archive button on a row is advice: it appears only for a session the
+// panel would call archivable.
+if (!/verdict\.section !== 'suggested'/.test(client)) fail('the row archive button ignores the verdict')
+if (!/uiWorkspace\.archiveSession/.test(client)) fail('the row archive button does not archive through the workspace service')
 
 if (failures.length > 0) {
   for (const message of failures) console.error(`fail: ${message}`)

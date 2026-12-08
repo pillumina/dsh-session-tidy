@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
       'action.unpin': '取消置顶所选（{count}）',
       'action.unarchive': '取消归档所选（{count}）',
       'action.mark': '标记完成',
+      'action.archiveRow': '收起来',
       'action.unmark': '清除完成标记',
       'action.open': '打开会话收纳',
       'action.back': '返回会话',
@@ -185,6 +186,7 @@ window.__ModuleLoader__.load({
       'action.unpin': 'Unpin selected ({count})',
       'action.unarchive': 'Unarchive selected ({count})',
       'action.mark': 'Mark done',
+      'action.archiveRow': 'Put away',
       'action.unmark': 'Clear done mark',
       'action.open': 'Open session tidy',
       'action.back': 'Back to the conversation',
@@ -346,6 +348,16 @@ window.__ModuleLoader__.load({
 .dstidy-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dstidy-open:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dstidy-sidebar-dot{display:none}
+.dstidy-rail{display:block;width:2px;height:14px;border-radius:1px;background:color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent)}
+.dstidy-rail[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
+.dstidy-rail[data-level="fresh"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 72%, transparent)}
+.dstidy-rail[data-level="today"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 44%, transparent)}
+.dstidy-rail[data-level="week"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent)}
+.dstidy-rail[data-level="old"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)}
+.dstidy-row-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.dstidy-row-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dstidy-row-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-row-button:disabled{opacity:.5;cursor:default}
 .dstidy-hover{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dstidy-hover-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-secondary)}
 .dstidy-hover-dot[data-level="suggested"]{background:var(--dsw-alias-state-warn-primary)}
@@ -1075,9 +1087,9 @@ window.__ModuleLoader__.load({
 
     // `layout` selects the global page; `sidebarRight` opens the panel in the
     // right column; `sidebarRightTabs` owns the tab registry; `uiSession`
-    // names the session on screen; `slots` and `locale` are the framework's
-    // own seats.
-    const inject = ['slots', 'locale', 'layout', 'sidebarRight', 'sidebarRightTabs', 'uiSession']
+    // names the session on screen; `uiWorkspace` archives a session from the
+    // row; `slots` and `locale` are the framework's own seats.
+    const inject = ['slots', 'locale', 'layout', 'sidebarRight', 'sidebarRightTabs', 'uiSession', 'uiWorkspace']
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PLUGIN_ID}: dictionaries`)
@@ -1178,10 +1190,38 @@ window.__ModuleLoader__.load({
         return () => dispose()
       }, `${PLUGIN_ID}: header button`)
 
+      // A thin rail in the cell the built-in status dot uses, showing how recently
+      // the session was used. It reads as a quiet temperature gauge rather
+      // than another status light: the built-in dot says what is happening
+      // now, this says how long ago it was.
+      ctx.effect(() => {
+        const dispose = ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
+          name: 'sidebar.session.row.leading',
+          id: PLUGIN_ID,
+          order: 90,
+          label: () => t('action.open'),
+          locale: NS,
+        }, function SidebarRail(props) {
+          const t2 = typeof props.t === 'function' ? props.t : t
+          const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+          const row = props.useSessions(state => (sessionId === '' ? undefined : state.byId[sessionId]))
+          if (row === undefined) return null
+          const level = activityLevel(row, DEFAULT_THRESHOLD_DAYS, Date.now())
+          return h('span', {
+            className: 'dstidy-rail',
+            'data-level': level,
+            title: t2(`activity.${level}`),
+            role: 'img',
+            'aria-label': t2(`activity.${level}`),
+          })
+        }))
+        return () => dispose()
+      }, `${PLUGIN_ID}: sidebar rail`)
+
       // The main sidebar's session rows: what the panel would say about this
-      // session, on the hover card. The list itself stays the host's own —
-      // its status dot already says what is happening now — so this adds one
-      // line where a person is already looking, not a second mark in the row.
+      // session, on the hover card, and a button that puts it away while it
+      // is in sight. The list itself stays the host's own — its status dot
+      // already says what is happening now.
       ctx.effect(() => {
         const dispose = ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
           name: 'sidebar.session.row.hover',
@@ -1213,6 +1253,80 @@ window.__ModuleLoader__.load({
         }))
         return () => dispose()
       }, `${PLUGIN_ID}: sidebar verdict`)
+
+      // A button that archives the session straight from the row, offered
+      // only when the panel would call it archivable. The button is the
+      // advice: nothing that still needs work gets one.
+      ctx.effect(() => {
+        const dispose = ctx.slots.inject('sidebar.workspaces.session.row.action', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.row.action',
+          id: PLUGIN_ID,
+          order: 50,
+          label: () => t('action.archive'),
+          locale: NS,
+        }, function ArchiveRowButton(props) {
+          const t2 = typeof props.t === 'function' ? props.t : t
+          const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+          const [verdict, setVerdict] = useState(null)
+          const [busy, setBusy] = useState(false)
+          useEffect(() => {
+            if (sessionId === '') return undefined
+            const controller = new AbortController()
+            setVerdict(null)
+            void getJson(`${ROUTES.verdict}?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
+              .then(data => {
+                if (!controller.signal.aborted) setVerdict(data.verdict)
+              })
+              .catch(() => {
+                if (!controller.signal.aborted) setVerdict(null)
+              })
+            return () => controller.abort()
+          }, [sessionId])
+          if (verdict === null || verdict.section !== 'suggested') return null
+          return h('button', {
+            type: 'button',
+            className: 'dstidy-row-button',
+            title: t2('action.archiveRow'),
+            'aria-label': `${t2('action.archiveRow')}：${props.displayTitle ?? ''}`,
+            disabled: busy,
+            onClick: event => {
+              event.stopPropagation()
+              setBusy(true)
+              void ctx.uiWorkspace.archiveSession(sessionId)
+                .then(() => { setBusy(false) })
+                .catch(() => { setBusy(false) })
+            },
+          }, h(TidyIcon, { size: 14 }))
+        }))
+        return () => dispose()
+      }, `${PLUGIN_ID}: sidebar archive button`)
+
+      // Mark a session done without opening the panel: the row's menu carries it
+      // beside the host's own entries.
+      ctx.effect(() => {
+        const dispose = ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.menu.item',
+          id: PLUGIN_ID,
+          order: 450,
+          label: () => t('action.mark'),
+          locale: NS,
+        }, function MarkDoneMenuItem(props) {
+          const t2 = typeof props.t === 'function' ? props.t : t
+          const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+          const useMenuOpenState = props.useMenuOpenState
+          if (typeof useMenuOpenState !== 'function') return null
+          const [, setMenuOpen] = useMenuOpenState()
+          return h('button', {
+            type: 'button',
+            role: 'menuitem',
+            onClick: () => {
+              setMenuOpen(false)
+              void postJson(ROUTES.mark, { sessionId, done: true }).catch(() => {})
+            },
+          }, t2('action.mark'))
+        }))
+        return () => dispose()
+      }, `${PLUGIN_ID}: sidebar mark-done menu item`)
     }
 
     return { inject, apply }
