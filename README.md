@@ -23,16 +23,17 @@ The panel sorts every workspace session into four sections and writes the reason
 
 Each section offers its own batch action: archive, pin, unpin, unarchive. Archiving always asks for confirmation inside the panel; the other batch actions ask once more than five sessions are selected. A **Mark done** button on a row that is past the idle window makes it Suggested without reading its log, unless something is still active for it.
 
-Every row carries a small **activity dot**:
+Every row carries a small **activity mark**, one shade of the same colour, so the panel reads as a heat scale rather than a set of badges:
 
-| Dot | Meaning |
+| Mark | Meaning |
 |---|---|
 | Green | Running now. |
-| Amber | Active today. |
-| Blue | Active inside the idle window. |
-| Grey | Idle for longer than the window. |
+| Full | Used within the hour. |
+| Just over half | Used today. |
+| A third | Used this week. |
+| A trace | Idle for longer than the window. |
 
-The same mark appears in the left sidebar's session rows, in the cell the built-in status dot uses. The host draws its own dot whenever a session has a live state, and this mark takes that cell only when it does not, so a row never carries two.
+The left sidebar's session rows stay exactly as the harness draws them — its own status dot already says what is happening right now. What the panel adds shows up on the row's **hover card**: one line saying what the panel would say about that session, such as *Ready to archive* or *Leave it: something is unfinished*. That line comes from the same computation the panel shows, so the two never disagree.
 
 Every action is appended to a local log file. The panel shows the latest entries and the file path.
 

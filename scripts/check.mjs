@@ -188,11 +188,10 @@ if (!/currentSessionId\(ctx\)/.test(client)) fail('the global page does not read
 const styles = /const STYLES = `([\s\S]*?)`/.exec(client)?.[1] ?? ''
 if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(styles)) fail('client.js styles contain a literal color; use --dsw-alias-* tokens')
 
-// The activity mark reads the same in the panel and in the sidebar, and its
-// four levels must be four different colours.
+// The panel's activity mark has five levels, each its own colour.
 function levelColors(className) {
   const colors = {}
-  for (const level of ['running', 'today', 'recent', 'stale']) {
+  for (const level of ['running', 'fresh', 'today', 'week', 'old']) {
     const match = new RegExp(`\\.${className}\\[data-level="${level}"\\]\\{background:([^;}]+)`).exec(styles)
     if (match === null) colors[level] = null
     else colors[level] = match[1].trim()
@@ -200,18 +199,15 @@ function levelColors(className) {
   return colors
 }
 const panelColors = levelColors('dstidy-dot')
-const sidebarColors = levelColors('dstidy-sidebar-dot')
-for (const level of ['running', 'today', 'recent', 'stale']) {
+for (const level of ['running', 'fresh', 'today', 'week', 'old']) {
   if (panelColors[level] === null) fail(`the panel mark has no colour for ${level}`)
-  if (panelColors[level] !== sidebarColors[level]) {
-    fail(`the ${level} mark differs between the panel (${panelColors[level]}) and the sidebar (${sidebarColors[level]})`)
-  }
 }
 const distinct = new Set(Object.values(panelColors).filter(Boolean))
-if (distinct.size !== 4) fail(`the activity levels use ${distinct.size} colours, not 4`)
-if (Object.values(panelColors).includes('var(--dsw-alias-border-l2)')) {
-  fail('an activity level uses border-l2, which is nearly invisible')
-}
+if (distinct.size !== 5) fail(`the activity levels use ${distinct.size} colours, not 5`)
+// The sidebar row carries no mark of its own: the built-in status dot is
+// there, and the hover card says what the panel would say.
+if (!/\.dstidy-sidebar-dot\{display:none\}/.test(styles)) fail('the sidebar row still draws a mark of its own')
+if (!/sidebar\.session\.row\.hover/.test(client)) fail('the sidebar row has no verdict line on its hover card')
 
 if (failures.length > 0) {
   for (const message of failures) console.error(`fail: ${message}`)

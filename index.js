@@ -35,6 +35,7 @@ const PLUGIN_ID = 'dsh-session-tidy'
 // Literal paths: the Client half calls the same strings, and `npm run check`
 // compares the two files to keep them in step.
 const SNAPSHOT_PATH = '/api/session-tidy/snapshot'
+const VERDICT_PATH = '/api/session-tidy/verdict'
 const ACT_PATH = '/api/session-tidy/act'
 const MARK_PATH = '/api/session-tidy/mark'
 const CONFIG_PATH = '/api/session-tidy/config'
@@ -55,6 +56,8 @@ const DEFAULT_MAX_DEEP_CHECKS = 120
 const MAX_DEEP_CHECKS = 5000
 const DEFAULT_MAX_TRACE_FILES = 2000
 const MAX_TRACE_FILES = 20000
+/** How long a computed model stays good for the hover card's single-session question. */
+const VERDICT_CACHE_MS = 60_000
 
 export const name = PLUGIN_ID
 export const inject = ['workspaceRegistry', 'sessionQuery']
@@ -82,21 +85,24 @@ export function apply(ctx, config) {
   }
   const store = createStore(ctx)
   const factsCache = new Map()
+  // The computed model, shared by the panel and the hover card.
+  const cache = { at: 0, rows: new Map(), snapshot: null }
 
   ctx.effect(() => {
     const fiber = ctx.inject(['connection'], (scope) => {
-      const register = (path, methods, handler) => scope.connection.fetch.register({
+      const register = (path, method, handler) => scope.connection.fetch.register({
         path,
-        methods,
+        methods: [method],
         requestBody: 'buffered',
         fetch: request => respond(request, () => handler(request)),
       })
       const disposers = [
-        register(SNAPSHOT_PATH, ['GET'], request => buildSnapshot(ctx, settings, store, factsCache, request)),
-        register(ACT_PATH, ['POST'], request => handleAct(ctx, store, request)),
-        register(MARK_PATH, ['POST'], request => handleMark(store, request)),
-        register(CONFIG_PATH, ['POST'], request => handleConfig(store, request)),
-        register(LOG_PATH, ['GET'], request => handleLog(store, request)),
+        register(SNAPSHOT_PATH, 'GET', request => buildSnapshot(ctx, settings, store, factsCache, request, cache)),
+        register(VERDICT_PATH, 'GET', request => handleVerdict(ctx, settings, store, factsCache, request, cache)),
+        register(ACT_PATH, 'POST', request => handleAct(ctx, store, request)),
+        register(MARK_PATH, 'POST', request => handleMark(store, request)),
+        register(CONFIG_PATH, 'POST', request => handleConfig(store, request)),
+        register(LOG_PATH, 'GET', request => handleLog(store, request)),
       ]
       return () => {
         for (const dispose of disposers) void dispose()
@@ -115,9 +121,13 @@ export function apply(ctx, config) {
  * controller's cached list; only cold candidates pay for a log read, and that
  * read is cached against the stored log's revision. Sessions that are running,
  * pinned, or still have activity are never suggested.
+ *
+ * The result is kept in memory, so the hover card can answer about one
+ * session without recomputing the model and without ever disagreeing with
+ * the panel.
  * @returns the response body: `{ ok: true, snapshot }`.
  */
-async function buildSnapshot(ctx, settings, store, factsCache, request) {
+async function buildSnapshot(ctx, settings, store, factsCache, request, cache) {
   const signal = request.signal
   // The session the panel is open in is never suggested: archiving what the
   // user is reading is never what they meant.
@@ -161,38 +171,8 @@ async function buildSnapshot(ctx, settings, store, factsCache, request) {
   cold.sort((left, right) => left.updatedAt - right.updatedAt)
   let budget = settings.maxDeepChecks
   await mapLimit(cold, INSPECT_CONCURRENCY, async (row) => {
-    let kinds = []
-    try {
-      const activity = await ctx.waterfall('workspace/session-activity', { sessionId: row.id }, () => Promise.resolve([]))
-      kinds = [...new Set(activity.map(entry => entry.kind))]
-    } catch (error) {
-      // An activity provider that fails is not evidence of inactivity.
-      kinds = ['unknown']
-      ctx.logger?.warn?.(`[${PLUGIN_ID}] activity check failed for ${row.id}`, error)
-    }
-    let facts = null
-    // Only the user's own mark skips the log. A closed diagnosis trace is a
-    // reason to suggest, not proof that nothing was asked in that session
-    // afterwards.
-    if (!row.markedDone && row.activityKnown) {
-      const key = await revisionOf(sessions, persistence, row.id, signal)
-      const cached = key === undefined ? undefined : factsCache.get(row.id)
-      // A cached read costs no budget, so each refresh works through the
-      // sessions the previous one could not reach.
-      if (key !== undefined && cached !== undefined && cached.identity === key.identity && cached.revision === key.revision) {
-        facts = cached.facts
-      } else if (budget > 0) {
-        budget -= 1
-        facts = await loadFacts(ctx, factsCache, row.id, key, signal)
-      }
-    }
-    const verdict = classifyCold({
-      markedDone: row.markedDone,
-      domain: row.domain,
-      activityKinds: kinds,
-      activityKnown: row.activityKnown,
-      facts,
-    })
+    const verdict = await judgeSession(ctx, sessions, persistence, factsCache, row, signal, budget)
+    budget -= verdict.cost
     row.section = verdict.section
     row.reason = verdict.reason
     row.blockers = verdict.blockers
@@ -203,17 +183,42 @@ async function buildSnapshot(ctx, settings, store, factsCache, request) {
   for (const row of rows) counts[row.section] += 1
   signal.throwIfAborted()
 
+  const snapshot = {
+    generatedAt: now,
+    thresholdDays,
+    thresholdSource: state.thresholdDays === null ? 'config' : 'panel',
+    workspaces: workspaces.map(workspace => ({ id: workspace.id, title: workspace.title })),
+    sessions: rows.map(({ cwd, ...row }) => row),
+    counts,
+    log: await store.readLog(LOG_TAIL),
+    logPath: logPath(),
+  }
+  cache.snapshot = snapshot
+  cache.rows = new Map(rows.map(row => [row.id, row]))
+  cache.at = Date.now()
+  return { ok: true, snapshot }
+}
+
+/**
+ * Answer what the panel would say about one session.
+ *
+ * The model is computed once and kept, so the hover card and the panel always
+ * agree. A cache older than a minute is recomputed.
+ */
+async function handleVerdict(ctx, settings, store, factsCache, request, cache) {
+  const sessionId = new URL(request.url).searchParams.get('sessionId')
+  if (!isSessionId(sessionId)) throw new HttpError(400, 'bad-request', 'sessionId is invalid')
+  const stale = cache.at === 0 || Date.now() - cache.at > VERDICT_CACHE_MS
+  if (stale) await buildSnapshot(ctx, settings, store, factsCache, request, cache)
+  const row = cache.rows.get(sessionId)
+  if (row === undefined) return { ok: true, verdict: null }
   return {
     ok: true,
-    snapshot: {
-      generatedAt: now,
-      thresholdDays,
-      thresholdSource: state.thresholdDays === null ? 'config' : 'panel',
-      workspaces: workspaces.map(workspace => ({ id: workspace.id, title: workspace.title })),
-      sessions: rows.map(({ cwd, ...row }) => row),
-      counts,
-      log: await store.readLog(LOG_TAIL),
-      logPath: logPath(),
+    verdict: {
+      section: row.section,
+      reason: row.reason,
+      blockers: row.blockers,
+      thresholdDays: cache.snapshot.thresholdDays,
     },
   }
 }
@@ -284,6 +289,57 @@ async function scanTraces(ctx, cwd, maxTraceFiles, signal) {
     })
   }
   return found
+}
+
+/**
+ * Decide where one session belongs.
+ *
+ * The same rules the panel shows, so the hover card and the panel never
+ * disagree about a session.
+ * @param ctx - plugin context.
+ * @param sessions - the live session store.
+ * @param persistence - the durable session store, when mounted.
+ * @param factsCache - the log-fact cache, shared across calls.
+ * @param row - the session row to judge.
+ * @param signal - cancellation for the reads.
+ * @param budget - how many log reads this call may still pay for.
+ * @returns the verdict and how much budget it used.
+ */
+async function judgeSession(ctx, sessions, persistence, factsCache, row, signal, budget) {
+  let kinds = []
+  try {
+    const activity = await ctx.waterfall('workspace/session-activity', { sessionId: row.id }, () => Promise.resolve([]))
+    kinds = [...new Set(activity.map(entry => entry.kind))]
+  } catch (error) {
+    // An activity provider that fails is not evidence of inactivity.
+    kinds = ['unknown']
+    ctx.logger?.warn?.(`[${PLUGIN_ID}] activity check failed for ${row.id}`, error)
+  }
+  let facts = null
+  let cost = 0
+  // Only the user's own mark skips the log. A closed diagnosis trace is a
+  // reason to suggest, not proof that nothing was asked in that session
+  // afterwards.
+  if (!row.markedDone && row.activityKnown) {
+    const key = await revisionOf(sessions, persistence, row.id, signal)
+    const cached = key === undefined ? undefined : factsCache.get(row.id)
+    // A cached read costs no budget, so each refresh works through the
+    // sessions the previous one could not reach.
+    if (key !== undefined && cached !== undefined && cached.identity === key.identity && cached.revision === key.revision) {
+      facts = cached.facts
+    } else if (budget > 0) {
+      cost = 1
+      facts = await loadFacts(ctx, factsCache, row.id, key, signal)
+    }
+  }
+  const verdict = classifyCold({
+    markedDone: row.markedDone,
+    domain: row.domain,
+    activityKinds: kinds,
+    activityKnown: row.activityKnown,
+    facts,
+  })
+  return { ...verdict, cost }
 }
 
 /**

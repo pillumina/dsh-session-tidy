@@ -192,7 +192,7 @@ async function readSnapshot(harness) {
   return { response, body: await response.json() }
 }
 
-test('the plugin registers its five routes on Connection', () => {
+test('the plugin registers its routes on Connection', () => {
   const harness = makeContext()
   apply(harness.ctx, {})
   const paths = harness.calls.registered.map(entry => entry.path).sort()
@@ -202,7 +202,42 @@ test('the plugin registers its five routes on Connection', () => {
     '/api/session-tidy/log',
     '/api/session-tidy/mark',
     '/api/session-tidy/snapshot',
+    '/api/session-tidy/verdict',
   ])
+})
+
+test('the verdict route answers about one session from the computed model', async () => {
+  const seed = seedSessions()
+  const harness = makeContext(seed)
+  apply(harness.ctx, {})
+  const response = await harness.route('/api/session-tidy/verdict').fetch(
+    makeRequest('/api/session-tidy/verdict?sessionId=cold-1'),
+  )
+  const body = await response.json()
+  assert.equal(response.status, 200)
+  assert.equal(body.ok, true)
+  assert.equal(body.verdict.section, 'suggested')
+  assert.equal(body.verdict.reason, 'idle')
+})
+
+test('the verdict route refuses an invalid session id', async () => {
+  const harness = makeContext(seedSessions())
+  apply(harness.ctx, {})
+  const response = await harness.route('/api/session-tidy/verdict').fetch(
+    makeRequest('/api/session-tidy/verdict?sessionId=../etc'),
+  )
+  assert.equal(response.status, 400)
+})
+
+test('the verdict route answers null for a session it does not know', async () => {
+  const harness = makeContext(seedSessions())
+  apply(harness.ctx, {})
+  const response = await harness.route('/api/session-tidy/verdict').fetch(
+    makeRequest('/api/session-tidy/verdict?sessionId=not-a-session'),
+  )
+  const body = await response.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.verdict, null)
 })
 
 test('the snapshot sorts sessions into the four sections with a reason', async () => {

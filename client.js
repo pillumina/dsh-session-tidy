@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     // resolve them against their own Host.
     const ROUTES = {
       snapshot: 'api/session-tidy/snapshot',
+      verdict: 'api/session-tidy/verdict',
       act: 'api/session-tidy/act',
       mark: 'api/session-tidy/mark',
       config: 'api/session-tidy/config',
@@ -130,9 +131,16 @@ window.__ModuleLoader__.load({
       'time.daysAgo': '{days} 天前',
       'tag.current': '当前',
       'activity.running': '运行中',
-      'activity.today': '今天有活动',
-      'activity.recent': '最近有活动',
-      'activity.stale': '很久没动',
+      'activity.fresh': '一小时内用过',
+      'activity.today': '今天用过',
+      'activity.week': '本周用过',
+      'activity.old': '很久没动',
+      'verdict.suggested': '可以归档',
+      'verdict.marked': '已标记完成，可以归档',
+      'verdict.diagnosed': '诊断已收尾，可以归档',
+      'verdict.hold': '先别收，还有事没说完',
+      'verdict.active': '还在用',
+      'verdict.archived': '已归档',
       'empty.suggested': '没有建议归档的会话。',
       'empty.hold': '没有暂缓的会话。',
       'empty.active': '没有活跃会话。',
@@ -250,9 +258,16 @@ window.__ModuleLoader__.load({
       'time.daysAgo': '{days} days ago',
       'tag.current': 'current',
       'activity.running': 'running',
-      'activity.today': 'active today',
-      'activity.recent': 'recently active',
-      'activity.stale': 'idle for a long while',
+      'activity.fresh': 'used within the hour',
+      'activity.today': 'used today',
+      'activity.week': 'used this week',
+      'activity.old': 'idle for a long while',
+      'verdict.suggested': 'Ready to archive',
+      'verdict.marked': 'Marked done, ready to archive',
+      'verdict.diagnosed': 'Diagnosis closed, ready to archive',
+      'verdict.hold': 'Leave it: something is unfinished',
+      'verdict.active': 'Still in use',
+      'verdict.archived': 'Archived',
       'empty.suggested': 'No sessions are suggested for archiving.',
       'empty.hold': 'No sessions are held back.',
       'empty.active': 'No active sessions.',
@@ -311,11 +326,12 @@ window.__ModuleLoader__.load({
 .dstidy-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;cursor:default}
 .dstidy-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .dstidy-check{flex:none;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary)}
-.dstidy-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
+.dstidy-dot{flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent)}
 .dstidy-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
-.dstidy-dot[data-level="today"]{background:var(--dsw-alias-state-warn-primary)}
-.dstidy-dot[data-level="recent"]{background:var(--dsw-alias-state-business-primary)}
-.dstidy-dot[data-level="stale"]{background:var(--dsw-alias-state-idle-primary)}
+.dstidy-dot[data-level="fresh"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 100%, transparent)}
+.dstidy-dot[data-level="today"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 58%, transparent)}
+.dstidy-dot[data-level="week"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 32%, transparent)}
+.dstidy-dot[data-level="old"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent)}
 .dstidy-row-main{flex:1 1 auto;min-width:0}
 .dstidy-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstidy-row-meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;word-break:break-word;font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -329,11 +345,13 @@ window.__ModuleLoader__.load({
 .dstidy-open{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dstidy-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dstidy-open:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.dstidy-sidebar-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}
-.dstidy-sidebar-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
-.dstidy-sidebar-dot[data-level="today"]{background:var(--dsw-alias-state-warn-primary)}
-.dstidy-sidebar-dot[data-level="recent"]{background:var(--dsw-alias-state-business-primary)}
-.dstidy-sidebar-dot[data-level="stale"]{background:var(--dsw-alias-state-idle-primary)}
+.dstidy-sidebar-dot{display:none}
+.dstidy-hover{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-hover-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-secondary)}
+.dstidy-hover-dot[data-level="suggested"]{background:var(--dsw-alias-state-warn-primary)}
+.dstidy-hover-dot[data-level="hold"]{background:var(--dsw-alias-label-dimmed)}
+.dstidy-hover-dot[data-level="active"]{background:var(--dsw-alias-label-secondary)}
+.dstidy-hover-dot[data-level="archived"]{background:var(--dsw-alias-border-l2)}
 `
 
     // The pure view rules below are the same ones `lib/view.js` holds for the
@@ -353,18 +371,19 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * How recently the session was used, as a three-step scale.
+     * How recently the session was used, as a four-step scale.
      * @param row - one session row.
      * @param thresholdDays - the idle window in days.
      * @param now - the current epoch milliseconds.
-     * @returns 'running', 'today', 'recent', or 'stale'.
+     * @returns 'running', 'fresh', 'today', 'week', or 'old'.
      */
     function activityLevel(row, thresholdDays, now) {
       if (row.running === true) return 'running'
       const age = now - row.updatedAt
+      if (age < 3600000) return 'fresh'
       if (age < 86400000) return 'today'
-      if (age < thresholdDays * 86400000) return 'recent'
-      return 'stale'
+      if (age < thresholdDays * 86400000) return 'week'
+      return 'old'
     }
 
     /**
@@ -473,6 +492,18 @@ window.__ModuleLoader__.load({
         log: Array.isArray(raw?.log) ? raw.log : [],
         logPath: typeof raw?.logPath === 'string' ? raw.logPath : '',
       }
+    }
+
+    /** The hover card's line: what the panel would say about this session. */
+    function verdictText(verdict, t) {
+      if (verdict.section === 'suggested') {
+        if (verdict.reason === 'marked') return t('verdict.marked')
+        if (verdict.reason === 'domain') return t('verdict.diagnosed')
+        return t('verdict.suggested')
+      }
+      if (verdict.section === 'hold') return t('verdict.hold')
+      if (verdict.section === 'archived') return t('verdict.archived')
+      return t('verdict.active')
     }
 
     /** The guide entry's icon: two session rows and one folded away. */
@@ -1147,40 +1178,41 @@ window.__ModuleLoader__.load({
         return () => dispose()
       }, `${PLUGIN_ID}: header button`)
 
-      // The main sidebar's session rows: an activity mark in the leading cell.
-      // That seat is the one the built-in status dot occupies, and the host
-      // mounts this occupant only while it does not draw its own dot — so a
-      // row never carries two. The mark reads the session list rather than
-      // binding the session it marks.
+      // The main sidebar's session rows: what the panel would say about this
+      // session, on the hover card. The list itself stays the host's own —
+      // its status dot already says what is happening now — so this adds one
+      // line where a person is already looking, not a second mark in the row.
       ctx.effect(() => {
-        const dispose = ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
-          name: 'sidebar.session.row.leading',
+        const dispose = ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
+          name: 'sidebar.session.row.hover',
           id: PLUGIN_ID,
           order: 90,
           label: () => t('action.open'),
           locale: NS,
-        }, function SidebarActivityMark(props) {
+        }, function SidebarVerdict(props) {
           const t2 = typeof props.t === 'function' ? props.t : t
           const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-          const row = props.useSessions(state => (sessionId === '' ? undefined : state.byId[sessionId]))
-          if (row === undefined) return null
-          const level = row.running
-            ? 'running'
-            : Date.now() - row.updatedAt < 86400000
-              ? 'today'
-              : Date.now() - row.updatedAt < DEFAULT_THRESHOLD_DAYS * 86400000
-                ? 'recent'
-                : 'stale'
-          return h('span', {
-            className: 'dstidy-sidebar-dot',
-            'data-level': level,
-            title: t2(`activity.${level}`),
-            role: 'img',
-            'aria-label': t2(`activity.${level}`),
-          })
+          const [verdict, setVerdict] = useState(null)
+          useEffect(() => {
+            if (sessionId === '') return undefined
+            const controller = new AbortController()
+            setVerdict(null)
+            void getJson(`${ROUTES.verdict}?sessionId=${encodeURIComponent(sessionId)}`, controller.signal)
+              .then(data => {
+                if (!controller.signal.aborted) setVerdict(data.verdict)
+              })
+              .catch(() => {
+                if (!controller.signal.aborted) setVerdict(null)
+              })
+            return () => controller.abort()
+          }, [sessionId])
+          if (verdict === null) return null
+          return h('div', { className: 'dstidy-hover' },
+            h('span', { className: 'dstidy-hover-dot', 'data-level': verdict.section }),
+            h('span', null, verdictText(verdict, t2)))
         }))
         return () => dispose()
-      }, `${PLUGIN_ID}: sidebar activity mark`)
+      }, `${PLUGIN_ID}: sidebar verdict`)
     }
 
     return { inject, apply }
