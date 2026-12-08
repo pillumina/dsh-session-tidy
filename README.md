@@ -33,13 +33,13 @@ Every row carries a small **activity mark**, one shade of the same colour, so th
 | A third | Used this week. |
 | A trace | Idle for longer than the window. |
 
-In the left sidebar, the harness's own status dot keeps saying what is happening right now. The plugin adds three things beside it:
+In the left sidebar, the row stays exactly as the harness draws it — its status dot already says what is happening right now, and three attempts at adding a second mark all read worse. The plugin adds only what the host cannot show:
 
-- a **thin rail** in the cell that dot uses when it has nothing to say, shaded by how recently the session was used — a quiet temperature gauge, not another status light;
 - a line on the row's **hover card** saying what the panel would say about that session, such as *Ready to archive* or *Leave it: something is unfinished*;
-- a **Put away** button that appears on the row only for a session the panel would call archivable, so a session that still needs work never offers it.
+- a **Put away** button that appears on the row only for a session the panel would call archivable, so a session that still needs work never offers it;
+- **Mark done** in the row's menu.
 
-Both the hover line and the button come from the same computation the panel shows, so the two never disagree.
+The hover line and the button come from the same computation the panel shows, so the two never disagree.
 
 Every action is appended to a local log file. The panel shows the latest entries and the file path.
 

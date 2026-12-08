@@ -205,9 +205,11 @@ for (const level of ['running', 'fresh', 'today', 'week', 'old']) {
 const distinct = new Set(Object.values(panelColors).filter(Boolean))
 if (distinct.size !== 5) fail(`the activity levels use ${distinct.size} colours, not 5`)
 // The sidebar row carries no mark of its own: the built-in status dot is
-// there, and the hover card says what the panel would say.
-if (!/\.dstidy-rail\{/.test(styles)) fail('the sidebar row has no activity rail')
+// there, and the hover card says what the panel would say. Three attempts at
+// adding a mark to that cell all read worse, so the rule is enforced.
+if (/\.dstidy-rail\{/.test(styles)) fail('the sidebar row draws a rail of its own')
 if (!/\.dstidy-sidebar-dot\{display:none\}/.test(styles)) fail('the sidebar row still draws the retired dot')
+if (/slots\.inject\('sidebar\.session\.row\.leading'/.test(client)) fail('the sidebar row occupies the built-in dot cell')
 if (!/sidebar\.session\.row\.hover/.test(client)) fail('the sidebar row has no verdict line on its hover card')
 // The archive button on a row is advice: it appears only for a session the
 // panel would call archivable.

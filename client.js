@@ -348,12 +348,6 @@ window.__ModuleLoader__.load({
 .dstidy-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dstidy-open:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .dstidy-sidebar-dot{display:none}
-.dstidy-rail{display:block;width:2px;height:14px;border-radius:1px;background:color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent)}
-.dstidy-rail[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
-.dstidy-rail[data-level="fresh"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 72%, transparent)}
-.dstidy-rail[data-level="today"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 44%, transparent)}
-.dstidy-rail[data-level="week"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent)}
-.dstidy-rail[data-level="old"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)}
 .dstidy-row-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dstidy-row-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dstidy-row-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -1189,34 +1183,6 @@ window.__ModuleLoader__.load({
         }))
         return () => dispose()
       }, `${PLUGIN_ID}: header button`)
-
-      // A thin rail in the cell the built-in status dot uses, showing how recently
-      // the session was used. It reads as a quiet temperature gauge rather
-      // than another status light: the built-in dot says what is happening
-      // now, this says how long ago it was.
-      ctx.effect(() => {
-        const dispose = ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
-          name: 'sidebar.session.row.leading',
-          id: PLUGIN_ID,
-          order: 90,
-          label: () => t('action.open'),
-          locale: NS,
-        }, function SidebarRail(props) {
-          const t2 = typeof props.t === 'function' ? props.t : t
-          const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
-          const row = props.useSessions(state => (sessionId === '' ? undefined : state.byId[sessionId]))
-          if (row === undefined) return null
-          const level = activityLevel(row, DEFAULT_THRESHOLD_DAYS, Date.now())
-          return h('span', {
-            className: 'dstidy-rail',
-            'data-level': level,
-            title: t2(`activity.${level}`),
-            role: 'img',
-            'aria-label': t2(`activity.${level}`),
-          })
-        }))
-        return () => dispose()
-      }, `${PLUGIN_ID}: sidebar rail`)
 
       // The main sidebar's session rows: what the panel would say about this
       // session, on the hover card, and a button that puts it away while it
