@@ -28,9 +28,9 @@ Every row carries a small **activity dot**:
 | Dot | Meaning |
 |---|---|
 | Green | Running now. |
-| Brand colour | Active today. |
-| Muted | Active inside the idle window. |
-| Faint | Idle for longer than the window. |
+| Amber | Active today. |
+| Blue | Active inside the idle window. |
+| Grey | Idle for longer than the window. |
 
 The same mark appears in the left sidebar's session rows, in the cell the built-in status dot uses. The host draws its own dot whenever a session has a live state, and this mark takes that cell only when it does not, so a row never carries two.
 

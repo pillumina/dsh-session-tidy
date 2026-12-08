@@ -188,6 +188,31 @@ if (!/currentSessionId\(ctx\)/.test(client)) fail('the global page does not read
 const styles = /const STYLES = `([\s\S]*?)`/.exec(client)?.[1] ?? ''
 if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(styles)) fail('client.js styles contain a literal color; use --dsw-alias-* tokens')
 
+// The activity mark reads the same in the panel and in the sidebar, and its
+// four levels must be four different colours.
+function levelColors(className) {
+  const colors = {}
+  for (const level of ['running', 'today', 'recent', 'stale']) {
+    const match = new RegExp(`\\.${className}\\[data-level="${level}"\\]\\{background:([^;}]+)`).exec(styles)
+    if (match === null) colors[level] = null
+    else colors[level] = match[1].trim()
+  }
+  return colors
+}
+const panelColors = levelColors('dstidy-dot')
+const sidebarColors = levelColors('dstidy-sidebar-dot')
+for (const level of ['running', 'today', 'recent', 'stale']) {
+  if (panelColors[level] === null) fail(`the panel mark has no colour for ${level}`)
+  if (panelColors[level] !== sidebarColors[level]) {
+    fail(`the ${level} mark differs between the panel (${panelColors[level]}) and the sidebar (${sidebarColors[level]})`)
+  }
+}
+const distinct = new Set(Object.values(panelColors).filter(Boolean))
+if (distinct.size !== 4) fail(`the activity levels use ${distinct.size} colours, not 4`)
+if (Object.values(panelColors).includes('var(--dsw-alias-border-l2)')) {
+  fail('an activity level uses border-l2, which is nearly invisible')
+}
+
 if (failures.length > 0) {
   for (const message of failures) console.error(`fail: ${message}`)
   process.exitCode = 1
