@@ -75,7 +75,7 @@ for (const file of ['index.js', 'client.js', 'lib/core.js', 'lib/view.js', 'test
 // the pure view rules. The two copies must agree.
 const client = read('client.js')
 const view = read('lib/view.js')
-const clientRules = ['activityLevel', 'rowMatches', 'groupRows', 'sortRows', 'buildSections', 'normalizeSnapshot']
+const clientRules = ['rowMatches', 'groupRows', 'sortRows', 'buildSections', 'normalizeSnapshot']
 for (const name of clientRules) {
   const inView = new RegExp(`export function ${name}\\(`).test(view)
   const inClient = new RegExp(`function ${name}\\(`).test(client)
@@ -188,22 +188,18 @@ if (!/currentSessionId\(ctx\)/.test(client)) fail('the global page does not read
 const styles = /const STYLES = `([\s\S]*?)`/.exec(client)?.[1] ?? ''
 if (/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i.test(styles)) fail('client.js styles contain a literal color; use --dsw-alias-* tokens')
 
-// The panel's activity mark has five levels, each its own colour.
-function levelColors(className) {
-  const colors = {}
-  for (const level of ['running', 'fresh', 'today', 'week', 'old']) {
-    const match = new RegExp(`\\.${className}\\[data-level="${level}"\\]\\{background:([^;}]+)`).exec(styles)
-    if (match === null) colors[level] = null
-    else colors[level] = match[1].trim()
+// The panel's rows carry a relative time, not a mark: three attempts at a
+// mark read worse, so the rule is enforced.
+if (!/\.dstidy-dot\{display:none\}/.test(styles)) fail('the panel row still draws a dot')
+if (!/\.dstidy-row-when\{/.test(styles)) fail('the panel row has no relative time')
+if (!/\.dstidy-overview\{/.test(styles)) fail('the panel has no overview strip')
+if (!/relativeTime\(row\.updatedAt/.test(client)) fail('the panel row does not show the relative time')
+// The overview strip shows the four sections, each in its own colour.
+for (const key of ['suggested', 'hold', 'active', 'archived']) {
+  if (!new RegExp(`dstidy-overview-segment\\[data-section="${key}"\\]`).test(styles)) {
+    fail(`the overview strip lacks the ${key} section`)
   }
-  return colors
 }
-const panelColors = levelColors('dstidy-dot')
-for (const level of ['running', 'fresh', 'today', 'week', 'old']) {
-  if (panelColors[level] === null) fail(`the panel mark has no colour for ${level}`)
-}
-const distinct = new Set(Object.values(panelColors).filter(Boolean))
-if (distinct.size !== 5) fail(`the activity levels use ${distinct.size} colours, not 5`)
 // The sidebar row carries no mark of its own: the built-in status dot is
 // there, and the hover card says what the panel would say. Three attempts at
 // adding a mark to that cell all read worse, so the rule is enforced.

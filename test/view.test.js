@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import {
   SECTION_ACTIONS,
   SECTION_ORDER,
-  activityLevel,
   buildSections,
   groupRows,
   normalizeSnapshot,
@@ -29,16 +28,6 @@ function row(overrides = {}) {
     ...overrides,
   }
 }
-
-test('activityLevel separates running, fresh, today, week, and old', () => {
-  assert.equal(activityLevel(row({ running: true }), 7, NOW), 'running')
-  assert.equal(activityLevel(row({ updatedAt: NOW - 1000 }), 7, NOW), 'fresh')
-  assert.equal(activityLevel(row({ updatedAt: NOW - 2 * 3600000 }), 7, NOW), 'today')
-  assert.equal(activityLevel(row({ updatedAt: NOW - 2 * DAY }), 7, NOW), 'week')
-  assert.equal(activityLevel(row({ updatedAt: NOW - 30 * DAY }), 7, NOW), 'old')
-  // A session inside the window but older than a day is still in the week.
-  assert.equal(activityLevel(row({ updatedAt: NOW - 6 * DAY }), 7, NOW), 'week')
-})
 
 test('rowMatches honours the workspace filter and the search text', () => {
   assert.equal(rowMatches(row(), '', WORKSPACES, ''), true)

@@ -23,15 +23,9 @@ The panel sorts every workspace session into four sections and writes the reason
 
 Each section offers its own batch action: archive, pin, unpin, unarchive. Archiving always asks for confirmation inside the panel; the other batch actions ask once more than five sessions are selected. A **Mark done** button on a row that is past the idle window makes it Suggested without reading its log, unless something is still active for it.
 
-Every row carries a small **activity mark**, one shade of the same colour, so the panel reads as a heat scale rather than a set of badges:
+Every row states when the session was last used, in words the way the harness words it — *3 minutes ago*, *2 hours ago*, *5 days ago* — beside the reason it sits in its section. A thin **overview strip** above the sections shows the four sections' share of every session at a glance.
 
-| Mark | Meaning |
-|---|---|
-| Green | Running now. |
-| Full | Used within the hour. |
-| Just over half | Used today. |
-| A third | Used this week. |
-| A trace | Idle for longer than the window. |
+The panel opens on what needs a decision: **Suggested for archiving** and **Held back**. Everything else is one click away behind **Show all**, so the first screen is never a wall of archived rows.
 
 In the left sidebar, the row stays exactly as the harness draws it — its status dot already says what is happening right now, and three attempts at adding a second mark all read worse. The plugin adds only what the host cannot show:
 

@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
       'control.workspace': '工作区',
       'control.workspaceAll': '全部工作区',
       'control.sort': '排序',
+      'control.focus': '只看待处理',
+      'control.all': '显示全部',
       'sort.recent': '最近活动',
       'sort.created': '创建时间',
       'sort.title': '标题',
@@ -130,6 +132,9 @@ window.__ModuleLoader__.load({
       'meta.untitled': '（无标题）',
       'time.today': '今天',
       'time.daysAgo': '{days} 天前',
+      'time.hoursAgo': '{hours} 小时前',
+      'time.minutesAgo': '{minutes} 分钟前',
+      'time.justNow': '刚刚',
       'tag.current': '当前',
       'activity.running': '运行中',
       'activity.fresh': '一小时内用过',
@@ -171,6 +176,8 @@ window.__ModuleLoader__.load({
       'control.workspace': 'Workspace',
       'control.workspaceAll': 'All workspaces',
       'control.sort': 'Sort',
+      'control.focus': 'Needs attention only',
+      'control.all': 'Show all',
       'sort.recent': 'Last activity',
       'sort.created': 'Created',
       'sort.title': 'Title',
@@ -258,6 +265,9 @@ window.__ModuleLoader__.load({
       'meta.untitled': '(untitled)',
       'time.today': 'today',
       'time.daysAgo': '{days} days ago',
+      'time.hoursAgo': '{hours} hours ago',
+      'time.minutesAgo': '{minutes} minutes ago',
+      'time.justNow': 'just now',
       'tag.current': 'current',
       'activity.running': 'running',
       'activity.fresh': 'used within the hour',
@@ -328,15 +338,18 @@ window.__ModuleLoader__.load({
 .dstidy-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;cursor:default}
 .dstidy-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .dstidy-check{flex:none;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary)}
-.dstidy-dot{flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent)}
-.dstidy-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
-.dstidy-dot[data-level="fresh"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 100%, transparent)}
-.dstidy-dot[data-level="today"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 58%, transparent)}
-.dstidy-dot[data-level="week"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 32%, transparent)}
-.dstidy-dot[data-level="old"]{background:color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent)}
+.dstidy-dot{display:none}
+.dstidy-overview{display:flex;width:100%;height:4px;gap:2px;border-radius:2px;overflow:hidden}
+.dstidy-overview-segment{display:block;height:100%;border-radius:2px;background:var(--dsw-alias-label-dimmed)}
+.dstidy-overview-segment[data-section="suggested"]{background:var(--dsw-alias-state-warn-primary)}
+.dstidy-overview-segment[data-section="hold"]{background:var(--dsw-alias-label-dimmed)}
+.dstidy-overview-segment[data-section="active"]{background:var(--dsw-alias-state-business-primary)}
+.dstidy-overview-segment[data-section="archived"]{background:var(--dsw-alias-border-l2)}
 .dstidy-row-main{flex:1 1 auto;min-width:0}
 .dstidy-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dstidy-row-meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;word-break:break-word;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-row-when{color:var(--dsw-alias-label-dimmed)}
+.dstidy-row-why{margin-left:6px}
 .dstidy-tag{flex:none;padding:1px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}
 .dstidy-empty{padding:12px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dstidy-log{padding:8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;font-size:12px}
@@ -374,22 +387,6 @@ window.__ModuleLoader__.load({
       hold: [{ action: 'archive', label: 'action.forceArchive' }],
       active: [{ action: 'pin', label: 'action.pin' }, { action: 'unpin', label: 'action.unpin' }],
       archived: [{ action: 'unarchive', label: 'action.unarchive' }],
-    }
-
-    /**
-     * How recently the session was used, as a four-step scale.
-     * @param row - one session row.
-     * @param thresholdDays - the idle window in days.
-     * @param now - the current epoch milliseconds.
-     * @returns 'running', 'fresh', 'today', 'week', or 'old'.
-     */
-    function activityLevel(row, thresholdDays, now) {
-      if (row.running === true) return 'running'
-      const age = now - row.updatedAt
-      if (age < 3600000) return 'fresh'
-      if (age < 86400000) return 'today'
-      if (age < thresholdDays * 86400000) return 'week'
-      return 'old'
     }
 
     /**
@@ -512,6 +509,26 @@ window.__ModuleLoader__.load({
       return t('verdict.active')
     }
 
+    /** One band of the overview strip: a section's share of every session. */
+    function OverviewBar(props) {
+      const { counts, total, t } = props
+      const segments = [
+        { key: 'suggested', weight: counts.suggested },
+        { key: 'hold', weight: counts.hold },
+        { key: 'active', weight: counts.active },
+        { key: 'archived', weight: counts.archived },
+      ]
+      if (total === 0) return null
+      return h('div', { className: 'dstidy-overview', role: 'img', 'aria-label': t('head.counts', counts) },
+        segments.map(segment => h('span', {
+          key: segment.key,
+          className: 'dstidy-overview-segment',
+          'data-section': segment.key,
+          style: { flexGrow: String(Math.max(segment.weight, 0.0001)), flexBasis: '0' },
+          title: `${t(`section.${segment.key}`)} · ${segment.weight}`,
+        })))
+    }
+
     /** The guide entry's icon: two session rows and one folded away. */
     function TidyIcon(props) {
       const size = typeof props?.size === 'number' ? props.size : 18
@@ -612,6 +629,19 @@ window.__ModuleLoader__.load({
       return days <= 0 ? t('time.today') : t('time.daysAgo', { days })
     }
 
+    /** The session's last activity as a relative time, the way the harness words it. */
+    function relativeTime(updatedAt, now, t) {
+      const age = Math.max(0, now - updatedAt)
+      const minutes = Math.floor(age / 60000)
+      if (minutes < 1) return t('time.justNow')
+      if (minutes < 60) return t('time.minutesAgo', { minutes })
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return t('time.hoursAgo', { hours })
+      const days = Math.floor(hours / 24)
+      if (days < 30) return t('time.daysAgo', { days })
+      return t('time.daysAgo', { days })
+    }
+
     function blockerText(blocker, t) {
       if (blocker.code === 'activity') {
         const kinds = Array.isArray(blocker.kinds) ? blocker.kinds : []
@@ -675,6 +705,8 @@ window.__ModuleLoader__.load({
         const [thresholdDraft, setThresholdDraft] = useState('')
         const [thresholdInvalid, setThresholdInvalid] = useState(false)
         const [showLog, setShowLog] = useState(false)
+        // The default view is what needs a decision; the rest is one click away.
+        const [focusOnly, setFocusOnly] = useState(true)
 
         const panelRef = useRef(null)
         const confirmCancelRef = useRef(null)
@@ -876,7 +908,7 @@ window.__ModuleLoader__.load({
 
         const thresholdDays = snapshot?.thresholdDays ?? DEFAULT_THRESHOLD_DAYS
         const now = snapshot?.generatedAt ?? Date.now()
-        const sections = useMemo(() => buildSections({
+        const allSections = useMemo(() => buildSections({
           rows: snapshot?.sessions ?? [],
           workspaces: snapshot?.workspaces ?? [],
           knownWorkspaceIds: snapshot?.workspaceIds ?? new Set(),
@@ -886,6 +918,11 @@ window.__ModuleLoader__.load({
           now,
           thresholdDays,
         }), [snapshot, needle, workspaceFilter, sortMode, now, thresholdDays])
+        // In the focused view, only the sections that need a decision show.
+        const sections = useMemo(
+          () => (focusOnly ? allSections.filter(section => section.key === 'suggested' || section.key === 'hold') : allSections),
+          [allSections, focusOnly],
+        )
         const visibleCount = useMemo(
           () => sections.reduce((total, section) => total + section.total, 0),
           [sections],
@@ -896,7 +933,6 @@ window.__ModuleLoader__.load({
           const meta = describeRow(row, t, thresholdDays)
           const canMark = !row.archived && !row.running
             && (row.markedDone || row.section === 'suggested' || row.section === 'hold')
-          const level = activityLevel(row, thresholdDays, now)
           return h('div', {
             className: 'dstidy-row',
             key: row.id,
@@ -910,16 +946,11 @@ window.__ModuleLoader__.load({
             onChange: () => toggle(row.id),
             'aria-label': `${title} · ${meta}`,
           }),
-          h('span', {
-            className: 'dstidy-dot',
-            'data-level': level,
-            title: t(`activity.${level}`),
-            role: 'img',
-            'aria-label': t(`activity.${level}`),
-          }),
           h('div', { className: 'dstidy-row-main' },
             h('div', { className: 'dstidy-row-title', title }, title),
-            h('div', { className: 'dstidy-row-meta' }, meta)),
+            h('div', { className: 'dstidy-row-meta' },
+              h('span', { className: 'dstidy-row-when' }, relativeTime(row.updatedAt, now, t)),
+              h('span', { className: 'dstidy-row-why' }, meta))),
           row.current ? h('span', { className: 'dstidy-tag' }, t('tag.current')) : null,
           canMark ? h('button', {
             className: 'dstidy-btn dstidy-btn-link',
@@ -985,6 +1016,11 @@ window.__ModuleLoader__.load({
                   disabled: loading || busy,
                 }, t('control.refresh')))),
             snapshot === null ? null : h('div', { className: 'dstidy-counts' }, t('head.counts', snapshot.counts)),
+            snapshot === null ? null : h(OverviewBar, {
+              counts: snapshot.counts,
+              total: snapshot.counts.active + snapshot.counts.suggested + snapshot.counts.hold + snapshot.counts.archived,
+              t,
+            }),
             h('div', { className: 'dstidy-controls' },
               h('input', {
                 className: 'dstidy-input',
@@ -1029,6 +1065,11 @@ window.__ModuleLoader__.load({
                   onClick: () => { void applyThreshold() },
                   disabled: busy || loading,
                 }, t('control.apply'))),
+              h('button', {
+                className: focusOnly ? 'dstidy-btn dstidy-btn-primary' : 'dstidy-btn',
+                onClick: () => setFocusOnly(value => !value),
+                'aria-pressed': focusOnly,
+              }, focusOnly ? t('control.focus') : t('control.all')),
               h('button', {
                 className: 'dstidy-btn dstidy-btn-link',
                 onClick: () => setShowLog(value => !value),
