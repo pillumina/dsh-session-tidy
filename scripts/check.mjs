@@ -62,12 +62,17 @@ for (const forbidden of ['<script', '<style', '<image', '<foreignObject', '<text
 }
 
 // Syntax
-for (const file of ['index.js', 'client.js', 'lib/core.js']) {
+for (const file of ['index.js', 'client.js', 'lib/core.js', 'test/core.test.js', 'test/host.test.js', 'scripts/check.mjs']) {
   try {
     execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'pipe' })
   } catch (error) {
     fail(`${file} does not parse: ${String(error.stderr ?? error.message).trim().split('\n').slice(0, 3).join(' ')}`)
   }
+}
+
+// A test that writes files must not write into the developer's real harness home.
+for (const file of ['test/host.test.js']) {
+  if (!read(file).includes('DSH_HOME')) fail(`${file} does not isolate $DSH_HOME`)
 }
 
 // The two halves agree
