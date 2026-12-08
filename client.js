@@ -45,6 +45,10 @@ window.__ModuleLoader__.load({
       'control.sort': '排序',
       'control.focus': '只看待处理',
       'control.all': '显示全部',
+      'control.expandAll': '全部展开',
+      'control.collapseAll': '全部收起',
+      'control.collapseSection': '收起「{section}」',
+      'empty.nothingPending': '没有待处理的会话。其余 {count} 条都在使用中或已归档。',
       'sort.recent': '最近活动',
       'sort.created': '创建时间',
       'sort.title': '标题',
@@ -178,6 +182,10 @@ window.__ModuleLoader__.load({
       'control.sort': 'Sort',
       'control.focus': 'Needs attention only',
       'control.all': 'Show all',
+      'control.expandAll': 'Expand all',
+      'control.collapseAll': 'Collapse all',
+      'control.collapseSection': 'Collapse {section}',
+      'empty.nothingPending': 'Nothing needs attention. The other {count} sessions are in use or archived.',
       'sort.recent': 'Last activity',
       'sort.created': 'Created',
       'sort.title': 'Title',
@@ -331,6 +339,13 @@ window.__ModuleLoader__.load({
 .dstidy-section[data-section="active"]{border-left:2px solid var(--dsw-alias-state-business-primary);padding-left:8px}
 .dstidy-section[data-section="archived"]{border-left:2px solid transparent;padding-left:8px;opacity:.62}
 .dstidy-section-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;background:var(--dsw-alias-bg-base)}
+.dstidy-section-toggle{appearance:none;display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}
+.dstidy-section-toggle:hover{background:var(--dsw-alias-bg-layer-2)}
+.dstidy-section-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-section-chevron{flex:none;appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:14px;line-height:1;cursor:pointer}
+.dstidy-section-chevron:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dstidy-section-chevron:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-section[data-open="false"] .dstidy-section-title{font-weight:500;color:var(--dsw-alias-label-secondary)}
 .dstidy-section-title{margin:0;font-size:12px;font-weight:600}
 .dstidy-section-count{font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dstidy-section-actions{display:inline-flex;gap:6px;margin-left:auto}
@@ -706,8 +721,9 @@ window.__ModuleLoader__.load({
         const [thresholdInvalid, setThresholdInvalid] = useState(false)
         const [showLog, setShowLog] = useState(false)
         // The default view is what needs a decision; the rest is one click away.
-        const [focusOnly, setFocusOnly] = useState(true)
-
+        // Which sections are open. The two that need a decision start open;
+        // the rest stay one line each, so their names and counts stay visible.
+        const [open, setOpen] = useState(() => new Set(['suggested', 'hold']))
         const panelRef = useRef(null)
         const confirmCancelRef = useRef(null)
         const savedThreshold = useRef(null)
@@ -920,13 +936,31 @@ window.__ModuleLoader__.load({
         }), [snapshot, needle, workspaceFilter, sortMode, now, thresholdDays])
         // In the focused view, only the sections that need a decision show.
         const sections = useMemo(
-          () => (focusOnly ? allSections.filter(section => section.key === 'suggested' || section.key === 'hold') : allSections),
-          [allSections, focusOnly],
+          () => allSections,
+          [allSections],
         )
         const visibleCount = useMemo(
           () => sections.reduce((total, section) => total + section.total, 0),
           [sections],
         )
+        const allOpen = sections.every(section => open.has(section.key))
+
+        const toggleSection = useCallback(key => {
+          setOpen(previous => {
+            const next = new Set(previous)
+            if (next.has(key)) next.delete(key)
+            else next.add(key)
+            return next
+          })
+        }, [])
+
+        const toggleAll = useCallback(() => {
+          setOpen(previous => (
+            sections.every(section => previous.has(section.key))
+              ? new Set()
+              : new Set(sections.map(section => section.key))
+          ))
+        }, [sections])
 
         const renderRow = row => {
           const title = row.title ?? t('meta.untitled')
@@ -970,8 +1004,31 @@ window.__ModuleLoader__.load({
           const someSelected = selectedIds.length > 0 && !allSelected
           const titleId = `${idPrefix}-section-${section.key}`
           const count = needle === '' && workspaceFilter === '' ? String(ids.length) : `${ids.length} / ${section.total}`
-          return h('section', { className: 'dstidy-section', key: section.key, 'data-section': section.key, 'aria-labelledby': titleId },
+          const expanded = open.has(section.key)
+          // A closed section keeps its name and count on one line: the reader
+          // sees that it exists and how much is in it.
+          if (!expanded) {
+            return h('section', { className: 'dstidy-section', key: section.key, 'data-section': section.key, 'data-open': 'false', 'aria-labelledby': titleId },
+              h('button', {
+                type: 'button',
+                className: 'dstidy-section-toggle',
+                'aria-expanded': false,
+                'aria-controls': `${titleId}-body`,
+                onClick: () => toggleSection(section.key),
+              },
+              h('span', { className: 'dstidy-section-chevron', 'aria-hidden': true }, '›'),
+              h('span', { className: 'dstidy-section-title', id: titleId }, t(`section.${section.key}`)),
+              h('span', { className: 'dstidy-section-count' }, count)))
+          }
+          return h('section', { className: 'dstidy-section', key: section.key, 'data-section': section.key, 'data-open': 'true', 'aria-labelledby': titleId },
             h('div', { className: 'dstidy-section-head' },
+              h('button', {
+                type: 'button',
+                className: 'dstidy-section-chevron',
+                'aria-expanded': true,
+                'aria-label': t('control.collapseSection', { section: t(`section.${section.key}`) }),
+                onClick: () => toggleSection(section.key),
+              }, '‹'),
               h(SectionCheckbox, {
                 checked: allSelected,
                 indeterminate: someSelected,
@@ -988,11 +1045,12 @@ window.__ModuleLoader__.load({
                 'aria-disabled': busy || loading || selectedIds.length === 0,
                 onClick: () => startAction(entry.action, selectedIds, section.key),
               }, t(entry.label, { count: selectedIds.length }))))),
-            section.groups.length === 0
-              ? h('div', { className: 'dstidy-empty' }, needle === '' && workspaceFilter === '' ? t(`empty.${section.key}`) : t('empty.searchSection'))
-              : section.groups.map(group => h('div', { key: group.id },
-                h('div', { className: 'dstidy-group-title' }, group.title ?? t('meta.ungrouped')),
-                group.rows.map(renderRow))))
+            h('div', { id: `${titleId}-body` },
+              section.groups.length === 0
+                ? h('div', { className: 'dstidy-empty' }, needle === '' && workspaceFilter === '' ? t(`empty.${section.key}`) : t('empty.searchSection'))
+                : section.groups.map(group => h('div', { key: group.id },
+                  h('div', { className: 'dstidy-group-title' }, group.title ?? t('meta.ungrouped')),
+                  group.rows.map(renderRow)))))
         }
 
         return h('div', { className: 'dstidy-root dstidy-page', ref: panelRef, 'aria-busy': loading || busy },
@@ -1066,10 +1124,10 @@ window.__ModuleLoader__.load({
                   disabled: busy || loading,
                 }, t('control.apply'))),
               h('button', {
-                className: focusOnly ? 'dstidy-btn dstidy-btn-primary' : 'dstidy-btn',
-                onClick: () => setFocusOnly(value => !value),
-                'aria-pressed': focusOnly,
-              }, focusOnly ? t('control.focus') : t('control.all')),
+                className: 'dstidy-btn',
+                onClick: () => toggleAll(),
+                'aria-expanded': allOpen,
+              }, allOpen ? t('control.collapseAll') : t('control.expandAll')),
               h('button', {
                 className: 'dstidy-btn dstidy-btn-link',
                 onClick: () => setShowLog(value => !value),
@@ -1116,7 +1174,15 @@ window.__ModuleLoader__.load({
               ? h('div', { className: error === null ? 'dstidy-empty' : 'dstidy-empty dstidy-error' }, error ?? t('state.loading'))
               : needle !== '' && visibleCount === 0
                 ? h('div', { className: 'dstidy-empty' }, t('empty.search'))
-                : sections.map(renderSection)))
+                : h('div', null,
+                  // When nothing needs a decision, say so plainly: an empty
+                  // screen would read as "no sessions at all".
+                  visibleCount === 0
+                    ? h('div', { className: 'dstidy-empty' }, t('empty.nothingPending', {
+                      count: (snapshot.counts.active + snapshot.counts.archived),
+                    }))
+                    : null,
+                  sections.map(renderSection))))
       }
     }
 

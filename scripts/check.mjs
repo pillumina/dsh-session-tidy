@@ -200,6 +200,12 @@ for (const key of ['suggested', 'hold', 'active', 'archived']) {
     fail(`the overview strip lacks the ${key} section`)
   }
 }
+// Every section stays on screen: a closed one keeps its name and count, so a
+// reader never mistakes the open two for the whole list.
+if (!/dstidy-section-toggle\{/.test(styles)) fail('a closed section has no header of its own')
+if (!/data-open="false"/.test(client)) fail('the panel does not mark a closed section')
+if (!/sections\.map\(renderSection\)/.test(client)) fail('the panel does not render every section')
+if (!/empty\.nothingPending/.test(client)) fail('the panel has no empty-view explanation')
 // The sidebar row carries no mark of its own: the built-in status dot is
 // there, and the hover card says what the panel would say. Three attempts at
 // adding a mark to that cell all read worse, so the rule is enforced.
