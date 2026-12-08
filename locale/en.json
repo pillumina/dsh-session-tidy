@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session tidy",
+    "description": "Adds a Session tidy tab to the right sidebar. It sorts every workspace session into active, suggested for archiving, held back, and archived, shows the reason for each placement, and archives, pins, or restores sessions in bulk. Nothing is archived without your click, and every action is written to a local log."
+  }
+}

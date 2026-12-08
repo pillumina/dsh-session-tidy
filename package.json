@@ -1,0 +1,62 @@
+{
+  "name": "dsh-session-tidy",
+  "version": "0.1.0",
+  "description": "A right-sidebar panel for DeepSeek Harness that keeps a long session list workable: it groups every workspace session into active, suggested for archiving, held back, and archived, explains each placement, and archives, pins, or restores sessions in bulk.",
+  "license": "MIT",
+  "author": "pillumina",
+  "homepage": "https://github.com/pillumina/dsh-session-tidy#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pillumina/dsh-session-tidy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pillumina/dsh-session-tidy/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "sessions",
+    "archive",
+    "sidebar"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "test": "node --test \"test/*.test.js\""
+  }
+}

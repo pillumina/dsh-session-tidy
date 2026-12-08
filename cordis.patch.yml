@@ -1,0 +1,5 @@
+# Session tidy: the right-sidebar panel that keeps the session list workable.
+- insert:
+    - id: dsh-session-tidy
+      name: dsh-session-tidy
+      config: {}

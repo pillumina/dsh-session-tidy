@@ -1,0 +1,899 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-session-tidy',
+  factory(require) {
+    const React = require('react')
+    const { useCallback, useEffect, useId, useMemo, useRef, useState } = React
+    const h = React.createElement
+
+    const PLUGIN_ID = 'dsh-session-tidy'
+    const KIND = 'session-tidy'
+    const NS = 'sessionTidy'
+
+    // Document-relative routes: the Web page and the Desktop carrier both
+    // resolve them against their own Host.
+    const ROUTES = {
+      snapshot: 'api/session-tidy/snapshot',
+      act: 'api/session-tidy/act',
+      mark: 'api/session-tidy/mark',
+      config: 'api/session-tidy/config',
+    }
+
+    const MIN_THRESHOLD_DAYS = 1
+    const MAX_THRESHOLD_DAYS = 3650
+    const DEFAULT_THRESHOLD_DAYS = 7
+    /** Archiving always asks first; the other batch actions ask once the selection passes this size. */
+    const BULK_CONFIRM_THRESHOLD = 5
+    const REQUEST_TIMEOUT_MS = 60_000
+
+    // The main task first: what can be put away, then what is held back, then
+    // what is still in use, then what is already away.
+    const SECTIONS = [
+      { key: 'suggested', actions: [{ action: 'archive', label: 'action.archive' }] },
+      { key: 'hold', actions: [{ action: 'archive', label: 'action.forceArchive' }] },
+      { key: 'active', actions: [{ action: 'pin', label: 'action.pin' }, { action: 'unpin', label: 'action.unpin' }] },
+      { key: 'archived', actions: [{ action: 'unarchive', label: 'action.unarchive' }] },
+    ]
+
+    const zh = {
+      'tab.title': '会话收纳',
+      'guide.description': '会话列表太长时用它：按理由把会话分成四段，批量归档、置顶或恢复。每行写明理由，不点确认不会归档任何会话，每次操作留痕。',
+      'head.title': '会话收纳',
+      'head.counts': '建议归档 {suggested} · 暂缓 {hold} · 活跃 {active} · 已归档 {archived}',
+      'control.search': '搜索标题或工作区',
+      'control.threshold': '无活动天数',
+      'control.thresholdHint': '闲置满这么多天的会话才会进入建议归档；对所有工作区生效，点「应用」后保存。',
+      'control.apply': '应用',
+      'control.refresh': '刷新',
+      'control.retry': '重试',
+      'control.log': '操作记录',
+      'state.loading': '正在读取会话…',
+      'section.suggested': '建议归档',
+      'section.hold': '暂缓',
+      'section.active': '活跃',
+      'section.archived': '已归档',
+      'section.selectAll': '全选「{section}」',
+      'action.archive': '归档所选（{count}）',
+      'action.forceArchive': '仍然归档所选（{count}）',
+      'action.pin': '置顶所选（{count}）',
+      'action.unpin': '取消置顶所选（{count}）',
+      'action.unarchive': '取消归档所选（{count}）',
+      'action.mark': '标记完成',
+      'action.unmark': '清除完成标记',
+      'confirm.archive': '确认归档 {count} 条会话？归档后它们会从会话列表隐藏，可随时恢复。',
+      'confirm.pin': '确认置顶 {count} 条会话？',
+      'confirm.unpin': '确认取消置顶 {count} 条会话？',
+      'confirm.unarchive': '确认取消归档 {count} 条会话？',
+      'confirm.ok': '确认',
+      'confirm.cancel': '取消',
+      'notice.done.archive': '已归档 {ok} 条会话。',
+      'notice.done.pin': '已置顶 {ok} 条会话。',
+      'notice.done.unpin': '已取消置顶 {ok} 条会话。',
+      'notice.done.unarchive': '已取消归档 {ok} 条会话。',
+      'notice.partial.archive': '已归档 {ok} 条，{failed} 条未归档：',
+      'notice.partial.pin': '已置顶 {ok} 条，{failed} 条未置顶：',
+      'notice.partial.unpin': '已取消置顶 {ok} 条，{failed} 条未取消：',
+      'notice.partial.unarchive': '已取消归档 {ok} 条，{failed} 条未取消：',
+      'notice.more': '另有 {count} 条失败，详见操作记录。',
+      'notice.none': '这一段没有选中的会话。',
+      'notice.marked': '已标记完成，下次刷新生效。',
+      'notice.unmarked': '已清除完成标记。',
+      'notice.threshold': '无活动天数已改为 {days} 天。',
+      'reason.idle': '{days} 天无活动',
+      'reason.marked': '已标记完成',
+      'reason.domain': '诊断已收尾（{status}）',
+      'reason.pinned': '已置顶，不建议归档',
+      'reason.current': '当前会话，不建议归档',
+      'reason.running': '运行中',
+      'reason.fresh': '{days} 天内有活动，未满 {threshold} 天',
+      'blocker.activity': '仍有活动（{kinds}）',
+      'blocker.unanswered': '最后一条是用户消息，尚未回应',
+      'blocker.turn': '上一轮未正常结束（{reason}）',
+      'blocker.unverified': '本次未读日志，再刷新一次会继续读取',
+      'blocker.no-activity-data': 'Harness 没给出这条会话的活动时间，暂不判断',
+      'kind.turn': '对话轮次',
+      'kind.job': '后台任务',
+      'kind.subagent': '子代理',
+      'kind.schedule': '定时任务',
+      'kind.unknown': '未知',
+      'status.resolved': '已定位',
+      'status.escalated': '已转交他人',
+      'status.archived': '不再跟进',
+      'status.in_progress': '进行中',
+      'status.unknown': '状态未记录',
+      'turnReason.aborted': '已中止',
+      'turnReason.blocked': '被拦截',
+      'turnReason.error': '出错',
+      'turnReason.max-tokens': '超出长度上限',
+      'turnReason.interrupted': '被中断',
+      'turnReason.forked': '已分叉',
+      'turnReason.unknown': '未知',
+      'code.active': '仍有活动，未归档',
+      'code.archived': '已归档，不能置顶',
+      'code.unknown': '会话已不存在',
+      'code.failed': 'Harness 拒绝：{message}',
+      'logKind.archive': '归档',
+      'logKind.unarchive': '取消归档',
+      'logKind.pin': '置顶',
+      'logKind.unpin': '取消置顶',
+      'logKind.mark-done': '标记完成',
+      'logKind.unmark': '清除完成标记',
+      'logKind.set-threshold': '修改无活动天数',
+      'log.title': '操作记录（最近 {count} 条）',
+      'log.path': '日志文件：{path}',
+      'log.empty': '还没有操作记录。',
+      'log.threshold': '{days} 天',
+      'log.unchanged': '本来就在这个状态',
+      'meta.ungrouped': '未归入工作区',
+      'meta.untitled': '（无标题）',
+      'time.today': '今天',
+      'time.daysAgo': '{days} 天前',
+      'tag.current': '当前',
+      'empty.suggested': '没有建议归档的会话。',
+      'empty.hold': '没有暂缓的会话。',
+      'empty.active': '没有活跃会话。',
+      'empty.archived': '没有已归档的会话。',
+      'empty.search': '没有匹配的会话。',
+      'empty.searchSection': '本段没有匹配的会话。',
+      'error.load': '读取会话失败：{message}',
+      'error.action': '操作失败：{message}',
+      'error.offline': '连不上 Harness，确认它正在运行后重试。',
+      'error.timeout': '读取超时，请重试。',
+      'error.threshold': '天数必须是 {min} 到 {max} 的整数。',
+    }
+
+    const en = {
+      'tab.title': 'Session tidy',
+      'guide.description': 'Use it when the session list gets long: it sorts sessions into four sections by reason, then archives, pins, or restores them in bulk. Every row states its reason, nothing is archived without your confirmation, and every action is logged.',
+      'head.title': 'Session tidy',
+      'head.counts': '{suggested} suggested · {hold} held back · {active} active · {archived} archived',
+      'control.search': 'Search titles or workspaces',
+      'control.threshold': 'Idle days',
+      'control.thresholdHint': 'A session is only suggested after this many idle days. It applies to every workspace and is saved when you apply it.',
+      'control.apply': 'Apply',
+      'control.refresh': 'Refresh',
+      'control.retry': 'Retry',
+      'control.log': 'Action log',
+      'state.loading': 'Reading sessions…',
+      'section.suggested': 'Suggested for archiving',
+      'section.hold': 'Held back',
+      'section.active': 'Active',
+      'section.archived': 'Archived',
+      'section.selectAll': 'Select all in {section}',
+      'action.archive': 'Archive selected ({count})',
+      'action.forceArchive': 'Archive anyway ({count})',
+      'action.pin': 'Pin selected ({count})',
+      'action.unpin': 'Unpin selected ({count})',
+      'action.unarchive': 'Unarchive selected ({count})',
+      'action.mark': 'Mark done',
+      'action.unmark': 'Clear done mark',
+      'confirm.archive': 'Archive {count} sessions? They leave the session list and can be restored at any time.',
+      'confirm.pin': 'Pin {count} sessions?',
+      'confirm.unpin': 'Unpin {count} sessions?',
+      'confirm.unarchive': 'Unarchive {count} sessions?',
+      'confirm.ok': 'Confirm',
+      'confirm.cancel': 'Cancel',
+      'notice.done.archive': 'Archived {ok} sessions.',
+      'notice.done.pin': 'Pinned {ok} sessions.',
+      'notice.done.unpin': 'Unpinned {ok} sessions.',
+      'notice.done.unarchive': 'Unarchived {ok} sessions.',
+      'notice.partial.archive': 'Archived {ok}; {failed} not archived:',
+      'notice.partial.pin': 'Pinned {ok}; {failed} not pinned:',
+      'notice.partial.unpin': 'Unpinned {ok}; {failed} not unpinned:',
+      'notice.partial.unarchive': 'Unarchived {ok}; {failed} not unarchived:',
+      'notice.more': '{count} more failed; see the action log.',
+      'notice.none': 'No sessions are selected in this section.',
+      'notice.marked': 'Marked done; it applies on the next refresh.',
+      'notice.unmarked': 'Done mark cleared.',
+      'notice.threshold': 'Idle window set to {days} days.',
+      'reason.idle': 'No activity for {days} days',
+      'reason.marked': 'Marked done',
+      'reason.domain': 'Diagnosis closed ({status})',
+      'reason.pinned': 'Pinned, so never suggested',
+      'reason.current': 'The session you are in, so never suggested',
+      'reason.running': 'Running',
+      'reason.fresh': 'Active within {days} days, under the {threshold}-day window',
+      'blocker.activity': 'Still active ({kinds})',
+      'blocker.unanswered': 'The last message is yours and has no reply',
+      'blocker.turn': 'The last turn did not complete ({reason})',
+      'blocker.unverified': 'Log not read this time; refresh again to continue',
+      'blocker.no-activity-data': 'Harness gave no activity time for this session, so it is not judged',
+      'kind.turn': 'turn',
+      'kind.job': 'background job',
+      'kind.subagent': 'subagent',
+      'kind.schedule': 'scheduled task',
+      'kind.unknown': 'unknown',
+      'status.resolved': 'located',
+      'status.escalated': 'handed off',
+      'status.archived': 'no longer followed',
+      'status.in_progress': 'in progress',
+      'status.unknown': 'status not recorded',
+      'turnReason.aborted': 'aborted',
+      'turnReason.blocked': 'blocked',
+      'turnReason.error': 'errored',
+      'turnReason.max-tokens': 'hit the length limit',
+      'turnReason.interrupted': 'interrupted',
+      'turnReason.forked': 'forked',
+      'turnReason.unknown': 'unknown',
+      'code.active': 'still active, not archived',
+      'code.archived': 'archived, so it cannot be pinned',
+      'code.unknown': 'the session no longer exists',
+      'code.failed': 'Harness refused: {message}',
+      'logKind.archive': 'archive',
+      'logKind.unarchive': 'unarchive',
+      'logKind.pin': 'pin',
+      'logKind.unpin': 'unpin',
+      'logKind.mark-done': 'mark done',
+      'logKind.unmark': 'clear done mark',
+      'logKind.set-threshold': 'set idle days',
+      'log.title': 'Action log (latest {count})',
+      'log.path': 'Log file: {path}',
+      'log.empty': 'No actions recorded yet.',
+      'log.threshold': '{days} days',
+      'log.unchanged': 'already in that state',
+      'meta.ungrouped': 'Not in a workspace',
+      'meta.untitled': '(untitled)',
+      'time.today': 'today',
+      'time.daysAgo': '{days} days ago',
+      'tag.current': 'current',
+      'empty.suggested': 'No sessions are suggested for archiving.',
+      'empty.hold': 'No sessions are held back.',
+      'empty.active': 'No active sessions.',
+      'empty.archived': 'No archived sessions.',
+      'empty.search': 'No sessions match the search.',
+      'empty.searchSection': 'No sessions in this section match the search.',
+      'error.load': 'Could not read sessions: {message}',
+      'error.action': 'The action failed: {message}',
+      'error.offline': 'Cannot reach Harness; check that it is running, then retry.',
+      'error.timeout': 'Reading timed out; retry.',
+      'error.threshold': 'Days must be a whole number from {min} to {max}.',
+    }
+
+    const KNOWN_KEYS = new Set(Object.keys(zh))
+
+    const STYLES = `
+.dstidy-root{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5}
+.dstidy-head{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--dsw-alias-border-l1);box-sizing:border-box}
+.dstidy-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dstidy-title{font-size:14px;font-weight:600}
+.dstidy-counts{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dstidy-input{box-sizing:border-box;height:26px;min-width:0;flex:1 1 140px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px}
+.dstidy-input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-input[aria-invalid="true"]{border-color:var(--dsw-alias-state-error-primary)}
+.dstidy-threshold{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-input-number{flex:0 0 64px;width:64px}
+.dstidy-btn{appearance:none;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer}
+.dstidy-btn:hover:not(:disabled):not([aria-disabled="true"]){background:var(--dsw-alias-bg-layer-2)}
+.dstidy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dstidy-btn:disabled,.dstidy-btn[aria-disabled="true"]{opacity:.5;cursor:default}
+.dstidy-btn-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.dstidy-btn-link{border-color:transparent;background:transparent;color:var(--dsw-alias-label-secondary);padding:0 6px}
+.dstidy-btn-link:hover:not(:disabled):not([aria-disabled="true"]){background:transparent;color:var(--dsw-alias-label-primary)}
+.dstidy-notice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-size:12px}
+.dstidy-error{color:var(--dsw-alias-state-error-primary)}
+.dstidy-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;font-size:12px}
+.dstidy-confirm-text{flex:1 1 160px;min-width:0}
+.dstidy-body{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 12px 16px;box-sizing:border-box}
+.dstidy-section{margin-top:12px}
+.dstidy-section-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;background:var(--dsw-alias-bg-base)}
+.dstidy-section-title{margin:0;font-size:12px;font-weight:600}
+.dstidy-section-count{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-section-actions{display:inline-flex;gap:6px;margin-left:auto}
+.dstidy-group-title{padding:6px 8px 2px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;cursor:default}
+.dstidy-row:hover{background:var(--dsw-alias-bg-layer-2)}
+.dstidy-check{flex:none;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary)}
+.dstidy-row-main{flex:1 1 auto;min-width:0}
+.dstidy-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dstidy-row-meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;word-break:break-word;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-tag{flex:none;padding:1px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;font-size:12px;line-height:1.4;color:var(--dsw-alias-label-secondary)}
+.dstidy-empty{padding:12px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dstidy-log{padding:8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;font-size:12px}
+.dstidy-log-title{font-weight:600}
+.dstidy-log-path{margin-top:2px;color:var(--dsw-alias-label-secondary);word-break:break-all}
+.dstidy-log-rows{max-height:160px;margin-top:4px;overflow:auto}
+.dstidy-log-row{padding:2px 0;color:var(--dsw-alias-label-secondary);word-break:break-all}
+`
+
+    /** The guide entry's icon: two session rows and one folded away. */
+    function TidyIcon(props) {
+      const size = typeof props?.size === 'number' ? props.size : 18
+      return h('svg', {
+        viewBox: '0 0 24 24',
+        width: size,
+        height: size,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      },
+      h('rect', { x: 3.5, y: 4, width: 17, height: 4.5, rx: 1.5 }),
+      h('rect', { x: 3.5, y: 10.5, width: 17, height: 4.5, rx: 1.5 }),
+      h('path', { d: 'M6 19.5h12', opacity: 0.45 }))
+    }
+
+    /** A checkbox that can show the partly-selected state, which React does not set from props. */
+    function SectionCheckbox(props) {
+      const ref = useRef(null)
+      useEffect(() => {
+        if (ref.current !== null) ref.current.indeterminate = props.indeterminate
+      }, [props.indeterminate])
+      return h('input', {
+        ref,
+        type: 'checkbox',
+        className: 'dstidy-check',
+        checked: props.checked,
+        onChange: props.onChange,
+        disabled: props.disabled,
+        'aria-label': props.label,
+      })
+    }
+
+    async function request(url, init, signal) {
+      const signals = []
+      if (signal !== undefined) signals.push(signal)
+      if (typeof AbortSignal.timeout === 'function') signals.push(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
+      const combined = signals.length === 0
+        ? undefined
+        : signals.length === 1
+          ? signals[0]
+          : typeof AbortSignal.any === 'function' ? AbortSignal.any(signals) : signals[0]
+      const response = await fetch(url, { ...init, ...(combined === undefined ? {} : { signal: combined }) })
+      let data = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+      if (!response.ok || data === null || data.ok !== true) {
+        const detail = data?.error?.message
+        throw new Error(typeof detail === 'string' && detail !== '' ? detail : `HTTP ${response.status}`)
+      }
+      return data
+    }
+
+    const getJson = (url, signal) => request(url, { headers: { accept: 'application/json' } }, signal)
+    const postJson = (url, body) => request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    function messageOf(error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+
+    /** Turn a failed read into something the user can act on. */
+    function friendlyError(error, t) {
+      const name = error?.name
+      if (name === 'TimeoutError' || name === 'AbortError') return t('error.timeout')
+      const message = messageOf(error)
+      if (/failed to fetch|networkerror|load failed/i.test(message)) return t('error.offline')
+      return t('error.load', { message })
+    }
+
+    /** Translate a Harness enum value, showing the raw value when it is not one we know. */
+    function label(t, prefix, value) {
+      if (typeof value !== 'string' || value === '') return t('kind.unknown')
+      const key = `${prefix}.${value}`
+      return KNOWN_KEYS.has(key) ? t(key) : value
+    }
+
+    function ageText(days, t) {
+      return days <= 0 ? t('time.today') : t('time.daysAgo', { days })
+    }
+
+    function blockerText(blocker, t) {
+      if (blocker.code === 'activity') {
+        const kinds = Array.isArray(blocker.kinds) ? blocker.kinds : []
+        return t('blocker.activity', { kinds: kinds.map(kind => label(t, 'kind', kind)).join(', ') })
+      }
+      if (blocker.code === 'unanswered') return t('blocker.unanswered')
+      if (blocker.code === 'turn-not-completed') return t('blocker.turn', { reason: label(t, 'turnReason', blocker.reason) })
+      return t('blocker.unverified')
+    }
+
+    /** The one line under a row's title: why this session sits in this section. */
+    function describeRow(row, t, thresholdDays) {
+      if (row.section === 'suggested') {
+        if (row.reason === 'marked') return t('reason.marked')
+        if (row.reason === 'domain') return t('reason.domain', { status: label(t, 'status', row.domain?.status) })
+        return t('reason.idle', { days: row.ageDays })
+      }
+      if (row.section === 'hold') return row.blockers.map(blocker => blockerText(blocker, t)).join(' · ')
+      if (row.section === 'active') {
+        if (row.running) return t('reason.running')
+        if (row.reason === 'current') return t('reason.current')
+        if (row.reason === 'pinned') return t('reason.pinned')
+        return t('reason.fresh', { days: row.ageDays, threshold: thresholdDays })
+      }
+      return ageText(row.ageDays, t)
+    }
+
+    /** Whether a row's title or workspace title contains the search text. */
+    function rowMatches(row, needle, workspaces) {
+      if (needle === '') return true
+      const title = (row.title ?? '').toLowerCase()
+      const workspace = (workspaces.find(entry => entry.id === row.workspaceId)?.title ?? '').toLowerCase()
+      return title.includes(needle) || workspace.includes(needle)
+    }
+
+    /** Group rows by workspace in registry order; rows in no known workspace come last, together. */
+    function groupRows(rows, workspaces, knownWorkspaceIds) {
+      const byWorkspace = new Map()
+      const ungrouped = []
+      for (const row of rows) {
+        if (row.workspaceId !== null && knownWorkspaceIds.has(row.workspaceId)) {
+          if (!byWorkspace.has(row.workspaceId)) byWorkspace.set(row.workspaceId, [])
+          byWorkspace.get(row.workspaceId).push(row)
+        } else {
+          ungrouped.push(row)
+        }
+      }
+      const groups = []
+      for (const workspace of workspaces) {
+        const list = byWorkspace.get(workspace.id)
+        if (list !== undefined) groups.push({ id: workspace.id, title: workspace.title, rows: list })
+      }
+      if (ungrouped.length > 0) groups.push({ id: '', title: null, rows: ungrouped })
+      return groups
+    }
+
+    /** Accept whatever the Host sent and fill in what the panel relies on. */
+    function normalizeSnapshot(raw) {
+      const sessions = Array.isArray(raw?.sessions) ? raw.sessions : []
+      const workspaces = Array.isArray(raw?.workspaces) ? raw.workspaces : []
+      const counts = { active: 0, suggested: 0, hold: 0, archived: 0 }
+      const rowsById = new Map()
+      for (const row of sessions) {
+        if (row === null || typeof row !== 'object' || typeof row.id !== 'string') continue
+        rowsById.set(row.id, row)
+        if (Object.hasOwn(counts, row.section)) counts[row.section] += 1
+      }
+      return {
+        thresholdDays: Number.isFinite(raw?.thresholdDays) ? raw.thresholdDays : DEFAULT_THRESHOLD_DAYS,
+        workspaces,
+        sessions: [...rowsById.values()],
+        counts,
+        rowsById,
+        workspaceIds: new Set(workspaces.map(workspace => workspace.id)),
+        log: Array.isArray(raw?.log) ? raw.log : [],
+        logPath: typeof raw?.logPath === 'string' ? raw.logPath : '',
+      }
+    }
+
+    function logLine(entry, t, rowsById) {
+      const when = Number.isFinite(entry.at)
+        ? new Date(entry.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+        : ''
+      const what = label(t, 'logKind', entry.kind)
+      const who = entry.sessionId === null || entry.sessionId === undefined
+        ? (Number.isFinite(entry.value) ? t('log.threshold', { days: entry.value }) : '')
+        : (rowsById.get(entry.sessionId)?.title ?? entry.sessionId)
+      const outcome = entry.ok ? (entry.changed === false ? t('log.unchanged') : '') : label(t, 'code', entry.code)
+      return [when, what, who, outcome].filter(part => part !== '').join(' · ')
+    }
+
+    function createBody(ctx, fallbackT) {
+      return function TidyPanel(props) {
+        const t = typeof props.t === 'function' ? props.t : fallbackT
+        const [snapshot, setSnapshot] = useState(null)
+        const [loading, setLoading] = useState(true)
+        const [error, setError] = useState(null)
+        const [notice, setNotice] = useState(null)
+        const [selected, setSelected] = useState(() => new Set())
+        const [pending, setPending] = useState(null)
+        const [busy, setBusy] = useState(false)
+        const [query, setQuery] = useState('')
+        const [thresholdDraft, setThresholdDraft] = useState('')
+        const [thresholdInvalid, setThresholdInvalid] = useState(false)
+        const [showLog, setShowLog] = useState(false)
+
+        const panelRef = useRef(null)
+        const confirmCancelRef = useRef(null)
+        const savedThreshold = useRef(null)
+        const requestSeq = useRef(0)
+        const abortRef = useRef(null)
+        // Reads keep the latest translator without reloading the snapshot when the language changes.
+        const translate = useRef(t)
+        translate.current = t
+        const idPrefix = useId()
+
+        const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+        const snapshotRoute = sessionId === ''
+          ? ROUTES.snapshot
+          : `${ROUTES.snapshot}?current=${encodeURIComponent(sessionId)}`
+
+        const refresh = useCallback(async ({ keepSelection = true } = {}) => {
+          const seq = ++requestSeq.current
+          abortRef.current?.abort()
+          const controller = new AbortController()
+          abortRef.current = controller
+          setLoading(true)
+          try {
+            const data = await getJson(snapshotRoute, controller.signal)
+            // A slower earlier request must never overwrite a newer one.
+            if (seq !== requestSeq.current) return
+            const next = normalizeSnapshot(data.snapshot)
+            setSnapshot(next)
+            if (savedThreshold.current !== next.thresholdDays) {
+              savedThreshold.current = next.thresholdDays
+              setThresholdDraft(String(next.thresholdDays))
+              setThresholdInvalid(false)
+            }
+            setSelected(previous => (keepSelection
+              ? new Set([...previous].filter(id => next.rowsById.has(id)))
+              : new Set()))
+            setPending(null)
+            setError(null)
+          } catch (cause) {
+            if (seq !== requestSeq.current || controller.signal.aborted) return
+            setError(friendlyError(cause, translate.current))
+          } finally {
+            if (seq === requestSeq.current) setLoading(false)
+          }
+        }, [snapshotRoute])
+
+        useEffect(() => {
+          void refresh()
+          return () => abortRef.current?.abort()
+        }, [refresh])
+
+        // The confirmation takes the keyboard: focus lands on Cancel, Escape
+        // backs out, and closing returns focus to the button that opened it.
+        useEffect(() => {
+          if (pending === null) return undefined
+          confirmCancelRef.current?.focus()
+          const onKeyDown = event => {
+            if (event.key === 'Escape') setPending(null)
+          }
+          document.addEventListener('keydown', onKeyDown)
+          return () => {
+            document.removeEventListener('keydown', onKeyDown)
+            panelRef.current?.querySelector(`[data-dstidy-trigger="${pending.sectionKey}"]`)?.focus()
+          }
+        }, [pending])
+
+        const needle = query.trim().toLowerCase()
+        const matches = useCallback(
+          row => rowMatches(row, needle, snapshot?.workspaces ?? []),
+          [needle, snapshot],
+        )
+
+        const changeQuery = useCallback(value => {
+          const next = value.trim().toLowerCase()
+          setQuery(value)
+          setPending(null)
+          // A ticked row the search hides must not stay ticked: the buttons
+          // act on what the user can see.
+          setSelected(previous => {
+            if (snapshot === null) return previous
+            const kept = new Set()
+            for (const id of previous) {
+              const row = snapshot.rowsById.get(id)
+              if (row !== undefined && rowMatches(row, next, snapshot.workspaces)) kept.add(id)
+            }
+            return kept
+          })
+        }, [snapshot])
+
+        const toggle = useCallback(id => {
+          setPending(null)
+          setSelected(previous => {
+            const next = new Set(previous)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+          })
+        }, [])
+
+        const toggleMany = useCallback((ids, on) => {
+          setPending(null)
+          setSelected(previous => {
+            const next = new Set(previous)
+            for (const id of ids) {
+              if (on) next.add(id)
+              else next.delete(id)
+            }
+            return next
+          })
+        }, [])
+
+        const runAction = useCallback(async (action, ids) => {
+          if (ids.length === 0) {
+            setNotice({ tone: 'info', text: t('notice.none') })
+            return
+          }
+          setBusy(true)
+          setPending(null)
+          try {
+            const data = await postJson(ROUTES.act, { action, sessionIds: ids })
+            const failed = data.results.filter(result => !result.ok)
+            const ok = data.results.length - failed.length
+            const summary = failed.length === 0
+              ? t(`notice.done.${action}`, { ok })
+              : t(`notice.partial.${action}`, { ok, failed: failed.length })
+            const detail = failed.slice(0, 3).map(result => {
+              const title = snapshot?.rowsById.get(result.sessionId)?.title ?? result.sessionId
+              const why = result.code === 'failed' ? t('code.failed', { message: result.message }) : label(t, 'code', result.code)
+              return `${title}：${why}`
+            }).join('；')
+            const more = failed.length > 3 ? t('notice.more', { count: failed.length - 3 }) : ''
+            setNotice({ tone: failed.length > 0 ? 'error' : 'info', text: [summary, detail, more].filter(part => part !== '').join(' ') })
+            await refresh({ keepSelection: false })
+          } catch (cause) {
+            setNotice({ tone: 'error', text: t('error.action', { message: messageOf(cause) }) })
+          } finally {
+            setBusy(false)
+          }
+        }, [refresh, snapshot, t])
+
+        const startAction = useCallback((action, ids, sectionKey) => {
+          if (busy || loading) return
+          if (ids.length === 0) {
+            setNotice({ tone: 'info', text: t('notice.none') })
+            return
+          }
+          if (action === 'archive' || ids.length > BULK_CONFIRM_THRESHOLD) {
+            setPending({ action, ids, sectionKey })
+            return
+          }
+          void runAction(action, ids)
+        }, [busy, loading, runAction, t])
+
+        const setMark = useCallback(async (id, done) => {
+          setBusy(true)
+          try {
+            await postJson(ROUTES.mark, { sessionId: id, done })
+            setNotice({ tone: 'info', text: done ? t('notice.marked') : t('notice.unmarked') })
+            await refresh()
+          } catch (cause) {
+            setNotice({ tone: 'error', text: t('error.action', { message: messageOf(cause) }) })
+          } finally {
+            setBusy(false)
+          }
+        }, [refresh, t])
+
+        const applyThreshold = useCallback(async () => {
+          const value = Number(thresholdDraft)
+          if (!Number.isInteger(value) || value < MIN_THRESHOLD_DAYS || value > MAX_THRESHOLD_DAYS) {
+            setThresholdInvalid(true)
+            setNotice({ tone: 'error', text: t('error.threshold', { min: MIN_THRESHOLD_DAYS, max: MAX_THRESHOLD_DAYS }) })
+            return
+          }
+          setThresholdInvalid(false)
+          setBusy(true)
+          try {
+            const data = await postJson(ROUTES.config, { thresholdDays: value })
+            setNotice({ tone: 'info', text: t('notice.threshold', { days: data.thresholdDays }) })
+            await refresh()
+          } catch (cause) {
+            setNotice({ tone: 'error', text: t('error.action', { message: messageOf(cause) }) })
+          } finally {
+            setBusy(false)
+          }
+        }, [refresh, t, thresholdDraft])
+
+        const visible = useMemo(
+          () => (snapshot === null ? [] : snapshot.sessions.filter(matches)),
+          [snapshot, matches],
+        )
+        const sections = useMemo(
+          () => SECTIONS.map(section => ({
+            ...section,
+            total: snapshot?.counts[section.key] ?? 0,
+            groups: groupRows(
+              visible.filter(row => row.section === section.key),
+              snapshot?.workspaces ?? [],
+              snapshot?.workspaceIds ?? new Set(),
+            ),
+          })),
+          [visible, snapshot],
+        )
+
+        const renderRow = row => {
+          const title = row.title ?? t('meta.untitled')
+          const meta = describeRow(row, t, snapshot?.thresholdDays ?? DEFAULT_THRESHOLD_DAYS)
+          const canMark = !row.archived && !row.running
+            && (row.markedDone || row.section === 'suggested' || row.section === 'hold')
+          return h('div', {
+            className: 'dstidy-row',
+            key: row.id,
+            onClick: () => toggle(row.id),
+          },
+          h('input', {
+            type: 'checkbox',
+            className: 'dstidy-check',
+            checked: selected.has(row.id),
+            onClick: event => event.stopPropagation(),
+            onChange: () => toggle(row.id),
+            'aria-label': `${title} · ${meta}`,
+          }),
+          h('div', { className: 'dstidy-row-main' },
+            h('div', { className: 'dstidy-row-title', title }, title),
+            h('div', { className: 'dstidy-row-meta' }, meta)),
+          row.current ? h('span', { className: 'dstidy-tag' }, t('tag.current')) : null,
+          canMark ? h('button', {
+            className: 'dstidy-btn dstidy-btn-link',
+            onClick: event => {
+              event.stopPropagation()
+              void setMark(row.id, !row.markedDone)
+            },
+            disabled: busy || loading,
+            'aria-label': `${row.markedDone ? t('action.unmark') : t('action.mark')}：${title}`,
+          }, row.markedDone ? t('action.unmark') : t('action.mark')) : null)
+        }
+
+        const renderSection = section => {
+          const ids = section.groups.flatMap(group => group.rows.map(row => row.id))
+          const selectedIds = ids.filter(id => selected.has(id))
+          const allSelected = ids.length > 0 && selectedIds.length === ids.length
+          const someSelected = selectedIds.length > 0 && !allSelected
+          const titleId = `${idPrefix}-section-${section.key}`
+          const count = needle === '' ? String(ids.length) : `${ids.length} / ${section.total}`
+          return h('section', { className: 'dstidy-section', key: section.key, 'aria-labelledby': titleId },
+            h('div', { className: 'dstidy-section-head' },
+              h(SectionCheckbox, {
+                checked: allSelected,
+                indeterminate: someSelected,
+                onChange: event => toggleMany(ids, event.target.checked),
+                disabled: ids.length === 0,
+                label: t('section.selectAll', { section: t(`section.${section.key}`) }),
+              }),
+              h('h2', { className: 'dstidy-section-title', id: titleId }, t(`section.${section.key}`)),
+              h('span', { className: 'dstidy-section-count' }, count),
+              h('span', { className: 'dstidy-section-actions' }, section.actions.map(entry => h('button', {
+                key: entry.action,
+                className: entry.action === 'archive' ? 'dstidy-btn dstidy-btn-primary' : 'dstidy-btn',
+                'data-dstidy-trigger': section.key,
+                'aria-disabled': busy || loading || selectedIds.length === 0,
+                onClick: () => startAction(entry.action, selectedIds, section.key),
+              }, t(entry.label, { count: selectedIds.length }))))),
+            section.groups.length === 0
+              ? h('div', { className: 'dstidy-empty' }, needle === '' ? t(`empty.${section.key}`) : t('empty.searchSection'))
+              : section.groups.map(group => h('div', { key: group.id },
+                h('div', { className: 'dstidy-group-title' }, group.title ?? t('meta.ungrouped')),
+                group.rows.map(renderRow))))
+        }
+
+        return h('div', { className: 'dstidy-root', ref: panelRef, 'aria-busy': loading || busy },
+          h('div', { className: 'dstidy-head' },
+            h('div', { className: 'dstidy-title-row' },
+              h('div', { className: 'dstidy-title' }, t('head.title')),
+              h('button', {
+                className: 'dstidy-btn',
+                onClick: () => { void refresh() },
+                disabled: loading || busy,
+              }, t('control.refresh'))),
+            snapshot === null ? null : h('div', { className: 'dstidy-counts' }, t('head.counts', snapshot.counts)),
+            h('div', { className: 'dstidy-controls' },
+              h('input', {
+                className: 'dstidy-input',
+                type: 'search',
+                value: query,
+                placeholder: t('control.search'),
+                onChange: event => changeQuery(event.target.value),
+                'aria-label': t('control.search'),
+              }),
+              h('div', { className: 'dstidy-threshold', title: t('control.thresholdHint') },
+                h('label', { htmlFor: `${idPrefix}-threshold` }, t('control.threshold')),
+                h('input', {
+                  id: `${idPrefix}-threshold`,
+                  className: 'dstidy-input dstidy-input-number',
+                  type: 'number',
+                  min: MIN_THRESHOLD_DAYS,
+                  max: MAX_THRESHOLD_DAYS,
+                  value: thresholdDraft,
+                  'aria-invalid': thresholdInvalid,
+                  onChange: event => setThresholdDraft(event.target.value),
+                  onKeyDown: event => { if (event.key === 'Enter') void applyThreshold() },
+                }),
+                h('button', {
+                  className: 'dstidy-btn',
+                  onClick: () => { void applyThreshold() },
+                  disabled: busy || loading,
+                }, t('control.apply'))),
+              h('button', {
+                className: 'dstidy-btn dstidy-btn-link',
+                onClick: () => setShowLog(value => !value),
+                'aria-expanded': showLog,
+              }, t('control.log'))),
+            notice === null ? null : h('div', {
+              className: notice.tone === 'error' ? 'dstidy-notice dstidy-error' : 'dstidy-notice',
+              role: 'status',
+            }, notice.text),
+            error === null || snapshot === null ? null : h('div', { className: 'dstidy-notice dstidy-error', role: 'alert' },
+              h('span', null, error),
+              h('button', { className: 'dstidy-btn', onClick: () => { void refresh() }, disabled: loading }, t('control.retry'))),
+            pending === null ? null : h('div', {
+              className: 'dstidy-confirm',
+              role: 'group',
+              'aria-label': t(`confirm.${pending.action}`, { count: pending.ids.length }),
+            },
+            h('span', { className: 'dstidy-confirm-text' }, t(`confirm.${pending.action}`, { count: pending.ids.length })),
+            h('button', {
+              className: 'dstidy-btn dstidy-btn-primary',
+              onClick: () => { void runAction(pending.action, pending.ids) },
+              disabled: busy || loading,
+            }, t('confirm.ok')),
+            h('button', {
+              className: 'dstidy-btn',
+              ref: confirmCancelRef,
+              onClick: () => setPending(null),
+              disabled: busy,
+            }, t('confirm.cancel'))),
+            showLog && snapshot !== null
+              ? h('div', { className: 'dstidy-log' },
+                h('div', { className: 'dstidy-log-title' }, t('log.title', { count: snapshot.log.length })),
+                h('div', { className: 'dstidy-log-path' }, t('log.path', { path: snapshot.logPath })),
+                h('div', { className: 'dstidy-log-rows' },
+                  snapshot.log.length === 0
+                    ? h('div', { className: 'dstidy-empty' }, t('log.empty'))
+                    : snapshot.log.slice().reverse().map((entry, index) => h('div', {
+                      className: 'dstidy-log-row',
+                      key: index,
+                    }, logLine(entry, t, snapshot.rowsById)))))
+              : null),
+          h('div', { className: 'dstidy-body' },
+            snapshot === null
+              ? h('div', { className: error === null ? 'dstidy-empty' : 'dstidy-empty dstidy-error' }, error ?? t('state.loading'))
+              : needle !== '' && visible.length === 0
+                ? h('div', { className: 'dstidy-empty' }, t('empty.search'))
+                : sections.map(renderSection)))
+      }
+    }
+
+    const inject = ['slots', 'locale']
+
+    function apply(ctx) {
+      ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PLUGIN_ID}: dictionaries`)
+      const t = ctx.locale.bind(NS)
+      const Body = createBody(ctx, t)
+
+      ctx.effect(() => {
+        const element = document.createElement('style')
+        element.dataset.dshPlugin = PLUGIN_ID
+        element.textContent = STYLES
+        document.head.append(element)
+        return () => element.remove()
+      }, `${PLUGIN_ID}: styles`)
+
+      ctx.effect(() => {
+        const fiber = ctx.inject(['sidebarRightTabs'], scope => {
+          const disposers = []
+          const track = value => {
+            if (typeof value === 'function') disposers.push(value)
+          }
+          track(scope.sidebarRightTabs.register({
+            id: PLUGIN_ID,
+            kind: KIND,
+            title: () => t('tab.title'),
+            guide: [{
+              id: 'open',
+              order: 70,
+              title: () => t('tab.title'),
+              description: () => t('guide.description'),
+              icon: TidyIcon,
+            }],
+          }))
+          track(scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+            name: 'sidebar.right.pane.tab',
+            key: PLUGIN_ID,
+            locale: NS,
+          }, Body)))
+          return () => {
+            for (const dispose of disposers) dispose()
+          }
+        })
+        return () => {
+          if (typeof fiber === 'function') fiber()
+          else if (fiber !== null && typeof fiber === 'object' && typeof fiber.dispose === 'function') fiber.dispose()
+        }
+      }, `${PLUGIN_ID}: sidebar tab`)
+    }
+
+    return { inject, apply }
+  },
+})
