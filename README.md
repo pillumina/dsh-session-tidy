@@ -32,7 +32,7 @@ Every row carries a small **activity dot**:
 | Muted | Active inside the idle window. |
 | Faint | Idle for longer than the window. |
 
-The same dot appears after the time label of each session row in the left sidebar, so the list you look at every day shows the same scale the panel does.
+The same mark appears in the left sidebar's session rows, in the cell the built-in status dot uses. The host draws its own dot whenever a session has a live state, and this mark takes that cell only when it does not, so a row never carries two.
 
 Every action is appended to a local log file. The panel shows the latest entries and the file path.
 

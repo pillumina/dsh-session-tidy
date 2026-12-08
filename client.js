@@ -299,6 +299,10 @@ window.__ModuleLoader__.load({
 .dstidy-body{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 12px 16px;box-sizing:border-box}
 .dstidy-page .dstidy-body{padding:4px 24px 24px}
 .dstidy-section{margin-top:12px}
+.dstidy-section[data-section="suggested"]{border-left:2px solid var(--dsw-alias-state-warn-primary);padding-left:8px}
+.dstidy-section[data-section="hold"]{border-left:2px solid var(--dsw-alias-border-l2);padding-left:8px}
+.dstidy-section[data-section="active"]{border-left:2px solid var(--dsw-alias-brand-primary);padding-left:8px}
+.dstidy-section[data-section="archived"]{border-left:2px solid transparent;padding-left:8px;opacity:.62}
 .dstidy-section-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;background:var(--dsw-alias-bg-base)}
 .dstidy-section-title{margin:0;font-size:12px;font-weight:600}
 .dstidy-section-count{font-size:12px;color:var(--dsw-alias-label-secondary)}
@@ -307,7 +311,7 @@ window.__ModuleLoader__.load({
 .dstidy-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;cursor:default}
 .dstidy-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .dstidy-check{flex:none;margin:3px 0 0;accent-color:var(--dsw-alias-brand-primary)}
-.dstidy-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-label-secondary)}
+.dstidy-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-brand-primary)}
 .dstidy-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
 .dstidy-dot[data-level="today"]{background:var(--dsw-alias-brand-primary)}
 .dstidy-dot[data-level="recent"]{background:var(--dsw-alias-state-idle-primary)}
@@ -325,10 +329,11 @@ window.__ModuleLoader__.load({
 .dstidy-open{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .dstidy-open:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .dstidy-open:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.dstidy-sidebar-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-border-l2)}
+.dstidy-sidebar-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary)}
 .dstidy-sidebar-dot[data-level="running"]{background:var(--dsw-alias-state-success-primary)}
 .dstidy-sidebar-dot[data-level="today"]{background:var(--dsw-alias-brand-primary)}
 .dstidy-sidebar-dot[data-level="recent"]{background:var(--dsw-alias-state-idle-primary)}
+.dstidy-sidebar-dot[data-level="stale"]{background:var(--dsw-alias-border-l2)}
 `
 
     // The pure view rules below are the same ones `lib/view.js` holds for the
@@ -897,7 +902,7 @@ window.__ModuleLoader__.load({
           const someSelected = selectedIds.length > 0 && !allSelected
           const titleId = `${idPrefix}-section-${section.key}`
           const count = needle === '' && workspaceFilter === '' ? String(ids.length) : `${ids.length} / ${section.total}`
-          return h('section', { className: 'dstidy-section', key: section.key, 'aria-labelledby': titleId },
+          return h('section', { className: 'dstidy-section', key: section.key, 'data-section': section.key, 'aria-labelledby': titleId },
             h('div', { className: 'dstidy-section-head' },
               h(SectionCheckbox, {
                 checked: allSelected,
@@ -1142,13 +1147,14 @@ window.__ModuleLoader__.load({
         return () => dispose()
       }, `${PLUGIN_ID}: header button`)
 
-      // The main sidebar's session rows: a small activity mark after the time
-      // label. The seat renders nothing on hover, so it never competes with
-      // the row's own action buttons, and it reads the session list rather
-      // than binding the session it marks.
+      // The main sidebar's session rows: an activity mark in the leading cell.
+      // That seat is the one the built-in status dot occupies, and the host
+      // mounts this occupant only while it does not draw its own dot — so a
+      // row never carries two. The mark reads the session list rather than
+      // binding the session it marks.
       ctx.effect(() => {
-        const dispose = ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
-          name: 'sidebar.session.row.trailing',
+        const dispose = ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
+          name: 'sidebar.session.row.leading',
           id: PLUGIN_ID,
           order: 90,
           label: () => t('action.open'),
